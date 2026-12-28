@@ -23,3 +23,6 @@ e2e/test-results/
 .vscode/
 .pnpm-store/
 .tanstack/
+# Database backups
+/backups/
+*.dump

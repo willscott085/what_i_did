@@ -103,6 +103,37 @@ The image is published to GHCR by `.github/workflows/deploy.yml` on every push t
 - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` — required for push notifications. The CI build fails loudly if `VAPID_PUBLIC_KEY` is missing because empty-string substitution would silently ship a broken client bundle.
 - `AI_API_KEY` (optional) — AI title/keyword generation degrades gracefully when absent.
 
+### Back up before deploying
+
+A new image migrates the database as soon as it starts, so **take a backup before deploying it**. The scripts read `DATABASE_URL` and need `pg_dump` / `pg_restore` of the same major version as the server (a newer `pg_restore` can fail on an older server).
+
+```sh
+scripts/db-backup.sh        # writes backups/whatidid-<UTC time>.dump
+```
+
+Without the Postgres client tools installed, run it in a container that can reach the database (change the `postgres:17-alpine` tag to match the server's major version, and add `--network <name>` if needed):
+
+```sh
+docker run --rm -e DATABASE_URL -v "$PWD:/app" -w /app postgres:17-alpine sh scripts/db-backup.sh
+```
+
+The dump holds all your data. Keep a copy off the database host.
+
+To restore (steps 2 and 3 can run in that same container, with their command in place of `sh scripts/db-backup.sh`):
+
+1. Stop the app container.
+2. Set the current database aside and create an empty one. Connect to the `postgres` database with the same credentials:
+
+   ```sh
+   psql "postgres://<user>:<password>@<host>:5432/postgres" \
+     -c 'ALTER DATABASE whatidid RENAME TO whatidid_broken' \
+     -c 'CREATE DATABASE whatidid'
+   ```
+
+3. Run `scripts/db-restore.sh backups/<file>.dump`. It restores everything or nothing, and fails if the database is not empty.
+4. Start the image you ran before (`ghcr.io/<owner>/whatidid:<commit sha>`), since `latest` would migrate the restored data again.
+5. Once the app looks right, drop `whatidid_broken`.
+
 ## Environment Variables
 
 Create a `.env.local` file in the project root:

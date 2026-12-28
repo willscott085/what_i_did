@@ -57,6 +57,13 @@
       "when": 1776975395989,
       "tag": "0007_clumsy_johnny_storm",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798486079179,
+      "tag": "0008_repair_skipped_migrations",
+      "breakpoints": true
     }
   ]
 }
