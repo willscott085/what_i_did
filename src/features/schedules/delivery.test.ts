@@ -281,7 +281,7 @@ describe("delivery", () => {
     vi.setSystemTime(new Date(at(MINUTE)));
 
     await updateSchedule({
-      data: { id: "sch", reminderTime: START, userId: "1" },
+      data: { id: "sch", reminderTime: START },
     });
     await runTick();
 

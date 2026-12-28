@@ -93,19 +93,48 @@ Web Push works in all modern browsers but has platform-specific quirks. If a sub
 | **Safari (macOS Sonoma+)**      | Must be installed via File → **Add to Dock**. Push is not delivered to regular Safari windows.                                                             |
 | Chrome / Edge (Android)         | Works out of the box.                                                                                                                                      |
 
+The server accepts subscriptions only from the push services of these browsers (Google, Mozilla, Apple and Microsoft).
+
 The `/reminders` page surfaces a permission banner that walks users through granting permission and subscribing.
 
 ## Production Deployment
 
-> **The app has no login.** Anyone who can reach it can read, change and delete all data. Run it only on a private network (for example a VPN) or behind a proxy that authenticates every request (production uses Cloudflare Access). Never expose it directly to the internet.
+> **The app has no login page.** It has one user and relies on Cloudflare Access to sign them in. Without the two `CF_ACCESS_*` variables below, anyone who can reach it can read, change and delete all data; then run it only on a private network (for example a VPN). Never expose it directly to the internet.
 
 The image is published to GHCR by `.github/workflows/deploy.yml` on every push to `main`. The runtime container expects:
 
 - `DATABASE_URL` — required. Migrations are applied automatically on container start by `boot.mjs` (idempotent — drizzle tracks applied migrations via the `__drizzle_migrations` table).
 - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` — required for push notifications. The image build takes the public key as `VITE_VAPID_PUBLIC_KEY` from the `VAPID_PUBLIC_KEY` repository variable, and the deploy workflow fails if that is empty.
+- `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD` — see [Cloudflare Access](#cloudflare-access). Set both, or neither.
 - `AI_API_KEY` (optional) — AI title/keyword generation degrades gracefully when absent.
 
 The container exits at start-up if a server variable is invalid.
+
+### Cloudflare Access
+
+With both variables set, the server checks the `Cf-Access-Jwt-Assertion` token that Cloudflare Access adds to every request: signature, issuer, audience and expiry. This stops other containers on the same network from reaching your data. With neither set, the check is off and the log says so at start-up.
+
+- `CF_ACCESS_TEAM_DOMAIN` — the team domain, such as `team.cloudflareaccess.com` (a leading `https://`, trailing slashes and capitals are ignored)
+- `CF_ACCESS_AUD` — the 64-character Application Audience (AUD) tag of the Access application
+
+The server downloads the signing certificates from the team domain, so the container needs outbound HTTPS. It answers 403 to a missing or invalid token and 503 while it cannot load the certificates; the log gives the reason. If you are locked out by a wrong value, correct it or unset both variables, and recreate the container.
+
+Two things do not need a token at the container, though Cloudflare Access still protects them from outside:
+
+- `/healthz` and `/healthz/scheduler`
+- Static files: scripts, styles, icons, `/sw.js`, `/site.webmanifest` and `/version.json`. They hold no personal data.
+
+Push notifications arrive through the browser's push service, so they keep working when the Access session has expired. Opening one then leads to the sign-in page.
+
+The server also refuses state-changing requests that a browser sends from another site.
+
+### Health and shutdown
+
+`GET /healthz` returns `200 ok` when the app and the database respond, and `503 unavailable` otherwise. The image's `HEALTHCHECK` uses it, so `docker ps` shows the state. Docker does not restart an unhealthy container by itself, but a proxy such as Traefik stops routing to it. The `HEALTHCHECK` uses `--start-interval`, which needs Docker Engine 25 or later to take effect.
+
+`GET /healthz/scheduler` returns `200 ok` when the reminder scheduler had a successful run in the last 3 minutes, and `503 unavailable` otherwise. It does not affect the container's health, so point a monitor at it if you want to be told. The log also reports a stale scheduler.
+
+On `SIGTERM` (`docker stop`) the server stops the scheduler, finishes the current scheduler run and open requests, closes the database and exits. It gives up after 9 seconds.
 
 ### Back up before deploying
 
@@ -140,19 +169,21 @@ To restore (steps 2 and 3 can run in that same container, with their command in 
 
 ## Environment Variables
 
-| Variable                | Used by         | Required | Description                                                             |
-| ----------------------- | --------------- | -------- | ----------------------------------------------------------------------- |
-| `DATABASE_URL`          | Server, scripts | Yes      | PostgreSQL connection string                                            |
-| `VITE_APP_NAME`         | Client build    | Yes      | App name; the client throws without it                                  |
-| `VITE_VAPID_PUBLIC_KEY` | Client build    | No       | Same value as `VAPID_PUBLIC_KEY`; the browser needs it to subscribe     |
-| `VAPID_PUBLIC_KEY`      | Server          | No       | Web Push public key                                                     |
-| `VAPID_PRIVATE_KEY`     | Server          | No       | Web Push private key (or Docker secret `vapid_private_key`)             |
-| `VAPID_SUBJECT`         | Server          | No       | `mailto:` or `https:` contact for the push service                      |
-| `AI_PROVIDER`           | Server          | No       | `xai` (default and only value)                                          |
-| `AI_API_KEY`            | Server          | No       | xAI API key (or Docker secret `ai_api_key`)                             |
-| `NODE_ENV`              | Server          | No       | `development`, `production` (default) or `test`                         |
-| `PORT`                  | Server          | No       | Port of the built server, default 3000                                  |
-| `ALLOW_DB_SEED`         | `db:seed`       | No       | `1` allows seeding a database whose name does not end in `_test`        |
+| Variable                | Used by         | Required | Description                                                         |
+| ----------------------- | --------------- | -------- | ------------------------------------------------------------------- |
+| `DATABASE_URL`          | Server, scripts | Yes      | PostgreSQL connection string                                        |
+| `VITE_APP_NAME`         | Client build    | Yes      | App name; the client throws without it                              |
+| `VITE_VAPID_PUBLIC_KEY` | Client build    | No       | Same value as `VAPID_PUBLIC_KEY`; the browser needs it to subscribe |
+| `VAPID_PUBLIC_KEY`      | Server          | No       | Web Push public key                                                 |
+| `VAPID_PRIVATE_KEY`     | Server          | No       | Web Push private key (or Docker secret `vapid_private_key`)         |
+| `VAPID_SUBJECT`         | Server          | No       | `mailto:` or `https:` contact for the push service                  |
+| `CF_ACCESS_TEAM_DOMAIN` | Server          | No       | Cloudflare Access team domain; set together with `CF_ACCESS_AUD`    |
+| `CF_ACCESS_AUD`         | Server          | No       | Application Audience tag of the Access application                  |
+| `AI_PROVIDER`           | Server          | No       | `xai` (default and only value)                                      |
+| `AI_API_KEY`            | Server          | No       | xAI API key (or Docker secret `ai_api_key`)                         |
+| `NODE_ENV`              | Server          | No       | `development`, `production` (default) or `test`                     |
+| `PORT`                  | Server          | No       | Port of the built server, default 3000                              |
+| `ALLOW_DB_SEED`         | `db:seed`       | No       | `1` allows seeding a database whose name does not end in `_test`    |
 
 An empty value counts as unset for the server variables. `VITE_*` values are fixed at build time.
 

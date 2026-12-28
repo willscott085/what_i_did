@@ -41,10 +41,8 @@ beforeEach(resetDb);
 
 describe("content over the limit", () => {
   const save = {
-    task: (notes: string) =>
-      updateTask({ data: { id: "itm", notes, userId: "1" } }),
-    note: (content: string) =>
-      updateNote({ data: { id: "itm", content, userId: "1" } }),
+    task: (notes: string) => updateTask({ data: { id: "itm", notes } }),
+    note: (content: string) => updateNote({ data: { id: "itm", content } }),
   };
 
   it.each([
@@ -78,7 +76,7 @@ describe("unsupported recurrence rules", () => {
     });
     const update = (rrule: string) =>
       updateSchedule({
-        data: { id: "sch", rrule, cloneOnFire: true, userId: "1" },
+        data: { id: "sch", rrule, cloneOnFire: true },
       });
 
     await expect(update("RRULE:FREQ=HOURLY")).resolves.toMatchObject({
@@ -90,16 +88,22 @@ describe("unsupported recurrence rules", () => {
 
 describe("tag names", () => {
   it("are unique per user", async () => {
-    const first = await createTag({ data: { name: "work", userId: "1" } });
-    const again = await createTag({ data: { name: "work", userId: "1" } });
-    const other = await createTag({ data: { name: "home", userId: "1" } });
-    await createTag({ data: { name: "work", userId: "2" } });
+    const first = await createTag({ data: { name: "work" } });
+    const again = await createTag({ data: { name: "work" } });
+    const other = await createTag({ data: { name: "home" } });
+    await db.insert(tags).values({
+      id: "theirs",
+      name: "work",
+      userId: "2",
+      dateCreated: STAMP,
+      updatedAt: STAMP,
+    });
 
     expect(again).toEqual(first);
     await expect(
-      updateTag({ data: { id: other.id, name: "work", userId: "1" } }),
+      updateTag({ data: { id: other.id, name: "work" } }),
     ).rejects.toThrow("already exists");
-    await updateTag({ data: { id: first.id, name: "work", userId: "1" } });
+    await updateTag({ data: { id: first.id, name: "work" } });
     expect(
       await db.select().from(tags).where(eq(tags.name, "work")),
     ).toHaveLength(2);

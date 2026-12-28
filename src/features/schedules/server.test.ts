@@ -43,7 +43,6 @@ describe("updateReminderItem", () => {
           itemId: "itm",
           title: "New title",
           content: "New content",
-          userId: "1",
         },
       });
 
@@ -61,7 +60,7 @@ describe("updateReminderItem", () => {
     await insertItem("itm", "task");
 
     await updateReminderItem({
-      data: { itemId: "itm", title: "New title", userId: "1" },
+      data: { itemId: "itm", title: "New title" },
     });
 
     expect(await readItem("itm")).toMatchObject({
@@ -74,7 +73,7 @@ describe("updateReminderItem", () => {
     await insertItem("itm", "note");
 
     await updateReminderItem({
-      data: { itemId: "itm", content: "New content", userId: "1" },
+      data: { itemId: "itm", content: "New content" },
     });
 
     expect(await readItem("itm")).toMatchObject({
@@ -83,18 +82,15 @@ describe("updateReminderItem", () => {
     });
   });
 
-  it.each(["event", "task"])(
-    "clears the description of a %s",
-    async (type) => {
-      await insertItem("itm", type);
+  it.each(["event", "task"])("clears the description of a %s", async (type) => {
+    await insertItem("itm", type);
 
-      await updateReminderItem({
-        data: { itemId: "itm", content: null, userId: "1" },
-      });
+    await updateReminderItem({
+      data: { itemId: "itm", content: null },
+    });
 
-      expect((await readItem("itm")).content).toBeNull();
-    },
-  );
+    expect((await readItem("itm")).content).toBeNull();
+  });
 
   it("does not touch another user's item", async () => {
     await insertItem("itm", "task", "2");
@@ -102,7 +98,7 @@ describe("updateReminderItem", () => {
 
     await expect(
       updateReminderItem({
-        data: { itemId: "itm", title: "Hijacked", userId: "1" },
+        data: { itemId: "itm", title: "Hijacked" },
       }),
     ).rejects.toThrow("Item not found");
 
@@ -112,7 +108,7 @@ describe("updateReminderItem", () => {
   it("throws when no row matches", async () => {
     await expect(
       updateReminderItem({
-        data: { itemId: "missing", title: "New title", userId: "1" },
+        data: { itemId: "missing", title: "New title" },
       }),
     ).rejects.toThrow("Item not found");
   });
@@ -124,7 +120,7 @@ describe("updateReminderItem", () => {
 
       await expect(
         updateReminderItem({
-          data: { itemId: "itm", title: "New title", content, userId: "1" },
+          data: { itemId: "itm", title: "New title", content },
         }),
       ).rejects.toThrow("Note content cannot be empty");
 
@@ -142,11 +138,11 @@ describe("updateReminderItem", () => {
       const atLimit = "a".repeat(1000);
 
       await updateReminderItem({
-        data: { itemId: "itm", content: atLimit, userId: "1" },
+        data: { itemId: "itm", content: atLimit },
       });
       await expect(
         updateReminderItem({
-          data: { itemId: "itm", content: `${atLimit}a`, userId: "1" },
+          data: { itemId: "itm", content: `${atLimit}a` },
         }),
       ).rejects.toThrow("longer than 1000");
 
@@ -159,7 +155,7 @@ describe("updateReminderItem", () => {
     const long = "a".repeat(5000);
 
     await updateReminderItem({
-      data: { itemId: "itm", content: long, userId: "1" },
+      data: { itemId: "itm", content: long },
     });
 
     expect((await readItem("itm")).content).toBe(long);
@@ -171,7 +167,7 @@ describe("updateReminderItem", () => {
       await insertItem("itm", "task");
 
       await expect(
-        updateReminderItem({ data: { itemId: "itm", title, userId: "1" } }),
+        updateReminderItem({ data: { itemId: "itm", title } }),
       ).rejects.toThrow();
 
       expect((await readItem("itm")).title).toBe("Old title");
@@ -191,8 +187,8 @@ describe("fetchSchedules", () => {
       dateUpdated: STAMP,
     });
 
-    await expect(
-      fetchSchedules({ data: { userId: "1" } }),
-    ).resolves.toMatchObject([{ id: "sch", itemContent: "Old content" }]);
+    await expect(fetchSchedules()).resolves.toMatchObject([
+      { id: "sch", itemContent: "Old content" },
+    ]);
   });
 });

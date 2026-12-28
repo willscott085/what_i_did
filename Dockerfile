@@ -26,7 +26,7 @@ ENV NODE_ENV=production
 
 # Copy Nitro server output (self-contained, no node_modules needed)
 COPY --from=builder /app/.output ./.output
-# Production boot wrapper — eagerly starts the scheduler
+# Production boot wrapper — applies migrations, then starts the server
 COPY --from=builder /app/boot.mjs ./
 COPY --from=builder /app/src/config/env.schema.mjs ./src/config/env.schema.mjs
 # Migration assets: SQL files + source runner
@@ -38,6 +38,10 @@ RUN corepack enable && pnpm install --prod --frozen-lockfile
 USER nodejs
 
 EXPOSE 3000
+
+# Checks the app and the database
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=2s --retries=3 \
+  CMD wget -q -O /dev/null "http://127.0.0.1:${PORT:-3000}/healthz" || exit 1
 
 # boot.mjs applies pending Drizzle migrations against DATABASE_URL before
 # starting the server. To run migrations standalone (e.g. CI smoke check):

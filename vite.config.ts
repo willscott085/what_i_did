@@ -22,7 +22,8 @@ export default defineConfig({
       projects: ["./tsconfig.json"],
     }),
     tanstackStart(),
-    nitro(),
+    // It would load and run the server entry during unit tests.
+    !process.env.VITEST && nitro({ plugins: ["./src/nitro-plugin.ts"] }),
     viteReact(),
     tailwindcss(),
     {

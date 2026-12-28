@@ -114,7 +114,6 @@ describe("editing a reminder", () => {
       expect(sentItemUpdate()).toEqual({
         itemId: "tsk_1",
         title: "Feed the cat",
-        userId: "1",
       });
     },
   );
@@ -130,7 +129,6 @@ describe("editing a reminder", () => {
     expect(sentItemUpdate()).toEqual({
       itemId: "tsk_1",
       content: "Kitchen too",
-      userId: "1",
     });
   });
 

@@ -367,7 +367,7 @@ describe("useCreateTask", () => {
     });
 
     expect(mockedCreateTask).toHaveBeenCalledWith({
-      data: { title: "New task", userId: "1" },
+      data: { title: "New task" },
     });
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: ["tasks"],
@@ -398,7 +398,6 @@ describe("useCreateTask", () => {
         notes: "Some notes",
         startDate: "2026-05-01",
         tagIds: ["tag_1", "tag_2"],
-        userId: "1",
       },
     });
   });

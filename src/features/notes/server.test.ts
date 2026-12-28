@@ -67,7 +67,7 @@ describe("searchNotes with tags", () => {
 
   const search = async (tagIds?: string[]) => {
     const found = await searchNotes({
-      data: { userId: "1", query: "garden", tagIds },
+      data: { query: "garden", tagIds },
     });
     return found.map((note) => note.id).sort();
   };
@@ -91,20 +91,17 @@ describe("processNoteWithAI", () => {
   /** Stands in for xAI. `onTitle` answers the title request. */
   function mockAI(onTitle: () => Promise<Response | string>) {
     network.use(
-      http.post(
-        "https://api.x.ai/v1/chat/completions",
-        async ({ request }) => {
-          const { messages } = (await request.json()) as {
-            messages: { content: string }[];
-          };
-          const reply = messages[1].content.startsWith("Generate a title")
-            ? await onTitle()
-            : '["garden","heat"]';
-          return typeof reply === "string"
-            ? HttpResponse.json({ choices: [{ message: { content: reply } }] })
-            : reply;
-        },
-      ),
+      http.post("https://api.x.ai/v1/chat/completions", async ({ request }) => {
+        const { messages } = (await request.json()) as {
+          messages: { content: string }[];
+        };
+        const reply = messages[1].content.startsWith("Generate a title")
+          ? await onTitle()
+          : '["garden","heat"]';
+        return typeof reply === "string"
+          ? HttpResponse.json({ choices: [{ message: { content: reply } }] })
+          : reply;
+      }),
     );
   }
 
@@ -117,7 +114,7 @@ describe("processNoteWithAI", () => {
     return { title: note.title, keywords: meta.keywords };
   }
 
-  const run = () => processNoteWithAI({ data: { noteId: "nte", userId: "1" } });
+  const run = () => processNoteWithAI({ data: { noteId: "nte" } });
 
   beforeEach(async () => {
     await insertItem("nte", { content: LONG });

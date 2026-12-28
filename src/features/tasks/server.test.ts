@@ -68,7 +68,7 @@ describe("completion day", () => {
 
     const shownOn: string[] = [];
     for (const date of around) {
-      const shown = await fetchTasksForDate({ data: { date, userId: "1" } });
+      const shown = await fetchTasksForDate({ data: { date } });
       if (shown.length) shownOn.push(date);
     }
     expect(shownOn).toEqual([expected]);
@@ -83,12 +83,9 @@ describe("roll-forward", () => {
   const fetchers = [
     [
       "fetchTasksForDate",
-      (date: string) => fetchTasksForDate({ data: { date, userId: "1" } }),
+      (date: string) => fetchTasksForDate({ data: { date } }),
     ],
-    [
-      "fetchInboxTasks",
-      (_date: string) => fetchInboxTasks({ data: { userId: "1" } }),
-    ],
+    ["fetchInboxTasks", (_date: string) => fetchInboxTasks()],
   ] as const;
 
   const dates = async () =>
@@ -154,7 +151,7 @@ describe("roll-forward", () => {
       return execute(query);
     }) as never);
 
-    await fetchInboxTasks({ data: { userId: "1" } });
+    await fetchInboxTasks();
 
     expect(write).toHaveBeenCalled();
     expect(await dates()).toEqual({
@@ -178,7 +175,7 @@ it("lists a task's subtasks in the order they were added", async () => {
   await db.update(items).set({ title: "edited" }).where(eq(items.id, "first"));
 
   const task = await fetchTaskWithRelations({
-    data: { taskId: "parent", userId: "1" },
+    data: { taskId: "parent" },
   });
 
   expect(task!.subtasks.map((s) => s.id)).toEqual([

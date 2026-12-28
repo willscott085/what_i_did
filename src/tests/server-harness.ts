@@ -53,7 +53,7 @@ export async function loadServerFns<M>(modulePath: string): Promise<M> {
         const serverFn = split[`${name}_createServerFn_handler`];
         if (!serverFn) throw new Error(`No server function named ${name}`);
 
-        return async (options: { data?: unknown }) => {
+        return async (options: { data?: unknown } = {}) => {
           const storage = (key: string) =>
             (globalThis as Record<symbol, unknown>)[
               Symbol.for(`tanstack-start:${key}`)

@@ -169,7 +169,7 @@ describe("editing over data that changes underneath", () => {
 
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(vi.mocked(updateTask).mock.calls).toEqual([
-      [{ data: { id: "tsk_1", notes: "Typed here", userId: "1" } }],
+      [{ data: { id: "tsk_1", notes: "Typed here" } }],
     ]);
   });
 
@@ -195,7 +195,7 @@ describe("editing over data that changes underneath", () => {
 
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(vi.mocked(updateNote).mock.calls).toEqual([
-      [{ data: { id: "nte_1", title: "Typed title", userId: "1" } }],
+      [{ data: { id: "nte_1", title: "Typed title" } }],
     ]);
     expect(processNoteWithAI).not.toHaveBeenCalled();
   });
@@ -370,11 +370,7 @@ describe("a failed write", () => {
       vi.mocked(write).mockRejectedValue(failure);
       const onOpenChange = vi.fn();
       const user = setup(
-        <ReminderDialog
-          open
-          onOpenChange={onOpenChange}
-          reminder={reminder}
-        />,
+        <ReminderDialog open onOpenChange={onOpenChange} reminder={reminder} />,
       );
 
       await user.type(field("Title"), "!");

@@ -130,7 +130,7 @@ export const myFunction = createServerFn({ method: "GET" })
 
 - All data mutations go through server functions — never call the DB from client code
 - Use Zod for input validation on all server functions
-- **Auth** — production sits behind Cloudflare Access; the app has no login of its own. It has one user, `"1"`. A `userId` sent by the client is not proof of identity: never treat it as authorization. Existing server functions that take one as input are legacy; identity belongs on the server.
+- **Auth** — production sits behind Cloudflare Access; the app has no login of its own. `src/server.ts` checks the Access token on every request. There is one user: server functions use `DEFAULT_USER_ID` from `src/db/user.ts` and never accept a `userId` from the client.
 - **Scope by user** — filter every read and write by `userId`, joining through `items.userId` where the table has no such column (`schedules`, `itemTags`, `itemMetadata`, `scheduleHistory`).
 - React Query keys follow the pattern in each `consts.ts`: `{ all: [domain], byId: [domain, id], byDate: [domain, "byDate", date] }`
 - Components that need hydration-awareness use `useEffect` state guard

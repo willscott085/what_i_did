@@ -3,11 +3,12 @@ import { and, eq, inArray } from "drizzle-orm";
 import z from "zod";
 import { db } from "~/db";
 import { items, itemMetadata } from "~/db/schema";
+import { DEFAULT_USER_ID } from "~/db/user";
 import { getAIProvider } from "~/features/ai/provider";
 import { idString } from "~/utils/validation";
 
 export const processNoteWithAI = createServerFn({ method: "POST" })
-  .inputValidator(z.object({ noteId: idString, userId: idString }))
+  .inputValidator(z.object({ noteId: idString }))
   .handler(async ({ data }) => {
     const provider = getAIProvider();
     if (!provider) {
@@ -18,7 +19,7 @@ export const processNoteWithAI = createServerFn({ method: "POST" })
     const note = await db.query.items.findFirst({
       where: and(
         eq(items.id, data.noteId),
-        eq(items.userId, data.userId),
+        eq(items.userId, DEFAULT_USER_ID),
         eq(items.type, "note"),
       ),
     });
@@ -28,7 +29,7 @@ export const processNoteWithAI = createServerFn({ method: "POST" })
     const content = note.content ?? "";
     const isThisNote = and(
       eq(items.id, data.noteId),
-      eq(items.userId, data.userId),
+      eq(items.userId, DEFAULT_USER_ID),
       eq(items.type, "note"),
     );
 

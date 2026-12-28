@@ -1,5 +1,4 @@
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { generateKeyBetween } from "fractional-indexing";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "~/db";
 import {
   items,
@@ -8,6 +7,7 @@ import {
   schedules,
   scheduleHistory,
 } from "~/db/schema";
+import { insertItem } from "~/features/items/server";
 import { dateInZone } from "~/utils/time-zone";
 import { getNextOccurrence } from "./recurrence";
 
@@ -54,48 +54,20 @@ export async function fireScheduleImpl(
     let createdItemId: string | null = null;
 
     if (schedule.cloneOnFire) {
-      createdItemId = `tsk_${crypto.randomUUID()}`;
-      const todayStr = dateInZone(firedAt, schedule.timeZone ?? "UTC");
-
-      const [maxRow] = await tx
-        .select({ max: sql<string | null>`MAX(${items.sortOrder})` })
-        .from(items)
-        .where(
-          and(
-            eq(items.userId, userId),
-            eq(items.type, "task"),
-            isNull(items.parentItemId),
-            isNull(items.dateCompleted),
-            eq(items.date, todayStr),
-          ),
-        );
-
-      await tx.insert(items).values({
-        id: createdItemId,
-        type: "task",
-        title: item.title,
-        content: item.content,
-        date: todayStr,
-        dateCompleted: null,
-        parentItemId: null,
-        sortOrder: generateKeyBetween(maxRow?.max ?? null, null),
-        userId,
-        dateCreated: now,
-        dateUpdated: now,
-      });
-
       const parentTags = await tx
         .select({ tagId: itemTags.tagId })
         .from(itemTags)
         .where(eq(itemTags.itemId, item.id));
 
-      if (parentTags.length > 0) {
-        await tx
-          .insert(itemTags)
-          .values(
-            parentTags.map((t) => ({ itemId: createdItemId!, tagId: t.tagId })),
-          );
-      }
+      const task = await insertItem(tx, {
+        userId,
+        type: "task",
+        title: item.title,
+        content: item.content,
+        date: dateInZone(firedAt, schedule.timeZone ?? "UTC"),
+        tagIds: parentTags.map((t) => t.tagId),
+      });
+      createdItemId = task.id;
 
       await tx.insert(scheduleHistory).values({
         id: `shx_${crypto.randomUUID()}`,

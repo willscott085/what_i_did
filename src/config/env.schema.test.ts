@@ -41,6 +41,21 @@ it.each(["mailto:me@example.com", "https://example.com/contact"])(
   },
 );
 
+it.each([
+  "https://team.cloudflareaccess.com/",
+  " Team.CloudflareAccess.com\n",
+  "HTTP://team.cloudflareaccess.com//",
+])("normalises CF_ACCESS_TEAM_DOMAIN=%j", (domain) => {
+  const env = parseServerEnv({
+    DATABASE_URL,
+    CF_ACCESS_TEAM_DOMAIN: domain,
+    CF_ACCESS_AUD: ` ${"a".repeat(64)}\n`,
+  });
+
+  expect(env.CF_ACCESS_TEAM_DOMAIN).toBe("team.cloudflareaccess.com");
+  expect(env.CF_ACCESS_AUD).toBe("a".repeat(64));
+});
+
 it("stops boot.mjs before it starts on an invalid environment", () => {
   const boot = spawnSync(process.execPath, ["boot.mjs"], {
     env: { ...process.env, DATABASE_URL, VAPID_SUBJECT: "me@example.com" },

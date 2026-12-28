@@ -1,5 +1,3 @@
-export const DEFAULT_USER_ID = "1";
-
 export const schedulesQueryKeys = {
   all: ["schedules"] as const,
   byItem: (itemId: string) => ["schedules", "byItem", itemId] as const,

@@ -1,6 +1,5 @@
 import { toast } from "sonner";
 import { clientEnv } from "~/config/env.client";
-import { DEFAULT_USER_ID } from "./consts";
 import { subscribePush, unsubscribePush } from "./server";
 
 type ReminderMessage = {
@@ -157,7 +156,6 @@ export async function ensurePushSubscription(): Promise<PushSubscription | null>
         endpoint: sub.endpoint,
         p256dh,
         auth,
-        userId: DEFAULT_USER_ID,
       },
     });
     console.info("[push] subscribePush server fn returned", result);
@@ -170,7 +168,7 @@ export async function ensurePushSubscription(): Promise<PushSubscription | null>
     // Best effort: the server also prunes it once the push service reports it
     // gone.
     await unsubscribePush({
-      data: { endpoint: replacedEndpoint, userId: DEFAULT_USER_ID },
+      data: { endpoint: replacedEndpoint },
     }).catch((err) =>
       console.warn("[push] could not remove the old subscription:", err),
     );

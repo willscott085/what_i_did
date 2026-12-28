@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { DEFAULT_USER_ID, notesQueryKeys } from "./consts";
+import { notesQueryKeys } from "./consts";
 import { createNote, deleteNote, updateNote } from "./server";
 import { processNoteWithAI } from "./ai";
 import { Note } from "./types";
@@ -14,7 +14,7 @@ export const useCreateNote = () => {
       title?: string;
       date?: string;
       tagIds?: string[];
-    }) => createNote({ data: { ...input, userId: DEFAULT_USER_ID } }),
+    }) => createNote({ data: input }),
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: notesQueryKeys.all });
     },
@@ -31,7 +31,7 @@ export const useUpdateNote = () => {
       title?: string | null;
       date?: string | null;
       tagIds?: string[];
-    }) => updateNote({ data: { ...input, userId: DEFAULT_USER_ID } }),
+    }) => updateNote({ data: input }),
     onSettled: (_data, _err, input) => {
       queryClient.invalidateQueries({ queryKey: notesQueryKeys.all });
       if (input.id) {
@@ -48,8 +48,7 @@ export const useDeleteNote = () => {
 
   return useMutation({
     meta: { hasOwnErrorToast: true },
-    mutationFn: (noteId: string) =>
-      deleteNote({ data: { noteId, userId: DEFAULT_USER_ID } }),
+    mutationFn: (noteId: string) => deleteNote({ data: { noteId } }),
     onMutate: async (noteId) => {
       // Optimistically remove from all note queries
       await queryClient.cancelQueries({ queryKey: notesQueryKeys.all });
@@ -93,8 +92,7 @@ export const useProcessNoteWithAI = () => {
 
   return useMutation({
     meta: { errorMessage: "Could not generate a title for the note" },
-    mutationFn: (noteId: string) =>
-      processNoteWithAI({ data: { noteId, userId: DEFAULT_USER_ID } }),
+    mutationFn: (noteId: string) => processNoteWithAI({ data: { noteId } }),
     onSuccess: (_data, noteId) => {
       queryClient.invalidateQueries({ queryKey: notesQueryKeys.all });
       queryClient.invalidateQueries({

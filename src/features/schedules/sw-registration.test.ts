@@ -22,6 +22,9 @@ vi.mock("./server", async () => {
   };
 });
 
+const OLD = "https://fcm.googleapis.com/fcm/send/old";
+const NEW = "https://fcm.googleapis.com/fcm/send/new";
+
 function fakeSubscription(endpoint: string, key: number[]) {
   return {
     endpoint,
@@ -31,7 +34,7 @@ function fakeSubscription(endpoint: string, key: number[]) {
   };
 }
 
-const subscribe = vi.fn(async () => fakeSubscription("new", [1, 2, 3]));
+const subscribe = vi.fn(async () => fakeSubscription(NEW, [1, 2, 3]));
 
 function stubBrowser(existing: ReturnType<typeof fakeSubscription>) {
   const Notification = { permission: "granted" };
@@ -52,7 +55,7 @@ beforeEach(async () => {
   await db.insert(pushSubscriptions).values({
     id: "psb",
     userId: "1",
-    endpoint: "old",
+    endpoint: OLD,
     p256dh: "p",
     auth: "a",
     dateCreated: "2026-01-01T00:00:00.000Z",
@@ -64,7 +67,7 @@ afterEach(() => {
 });
 
 it("replaces a subscription made with another VAPID key", async () => {
-  const existing = fakeSubscription("old", [9, 9, 9]);
+  const existing = fakeSubscription(OLD, [9, 9, 9]);
   stubBrowser(existing);
 
   const sub = await ensurePushSubscription();
@@ -74,18 +77,18 @@ it("replaces a subscription made with another VAPID key", async () => {
     userVisibleOnly: true,
     applicationServerKey: new Uint8Array([1, 2, 3]),
   });
-  expect(sub?.endpoint).toBe("new");
-  expect(await endpoints()).toEqual(["new"]);
+  expect(sub?.endpoint).toBe(NEW);
+  expect(await endpoints()).toEqual([NEW]);
 });
 
 it("keeps a subscription made with the configured key", async () => {
-  const existing = fakeSubscription("old", [1, 2, 3]);
+  const existing = fakeSubscription(OLD, [1, 2, 3]);
   stubBrowser(existing);
 
   const sub = await ensurePushSubscription();
 
   expect(existing.unsubscribe).not.toHaveBeenCalled();
   expect(subscribe).not.toHaveBeenCalled();
-  expect(sub?.endpoint).toBe("old");
-  expect(await endpoints()).toEqual(["old"]);
+  expect(sub?.endpoint).toBe(OLD);
+  expect(await endpoints()).toEqual([OLD]);
 });

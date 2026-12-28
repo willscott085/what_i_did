@@ -31,10 +31,7 @@ import { ReminderDialog } from "~/components/ReminderDialog";
 import { TaskDialog } from "~/components/TaskDialog";
 import { Note } from "~/features/notes/types";
 import { TIME_SENSITIVE_QUERY_KEYS } from "~/features/queryKeys";
-import {
-  DEFAULT_USER_ID,
-  schedulesQueryKeys,
-} from "~/features/schedules/consts";
+import { schedulesQueryKeys } from "~/features/schedules/consts";
 import { fillScheduleTimeZones } from "~/features/schedules/server";
 import {
   ensurePushSubscription,
@@ -131,7 +128,7 @@ function AppLayout() {
   }, [queryClient]);
 
   useEffect(() => {
-    fillScheduleTimeZones({ data: { userId: DEFAULT_USER_ID } }).catch((err) =>
+    fillScheduleTimeZones().catch((err) =>
       console.error("Failed to set reminder time zones:", err),
     );
   }, []);

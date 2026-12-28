@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { DEFAULT_USER_ID, tagsQueryKeys } from "./consts";
+import { tagsQueryKeys } from "./consts";
 import { fetchTagsQueryOptions } from "./queries";
 import { createTag, deleteTag, updateTag } from "./server";
 import { Tag } from "./types";
@@ -12,7 +12,7 @@ export const useCreateTag = () => {
 
   return useMutation({
     mutationFn: (input: { name: string; color?: string }) =>
-      createTag({ data: { ...input, userId: DEFAULT_USER_ID } }),
+      createTag({ data: input }),
     onMutate: async (input) => {
       await queryClient.cancelQueries({ queryKey });
 
@@ -24,7 +24,7 @@ export const useCreateTag = () => {
           name: input.name,
           description: null,
           color: input.color ?? null,
-          userId: DEFAULT_USER_ID,
+          userId: "1",
           dateCreated: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         };
@@ -55,7 +55,7 @@ export const useUpdateTag = () => {
       name?: string;
       description?: string | null;
       color?: string;
-    }) => updateTag({ data: { ...input, userId: DEFAULT_USER_ID } }),
+    }) => updateTag({ data: input }),
     onMutate: async (input) => {
       const byTagKey = tasksQueryKeys.byTag(input.id);
       await queryClient.cancelQueries({ queryKey });
@@ -114,8 +114,7 @@ export const useDeleteTag = () => {
   const queryKey = fetchTagsQueryOptions().queryKey;
 
   return useMutation({
-    mutationFn: (id: string) =>
-      deleteTag({ data: { id, userId: DEFAULT_USER_ID } }),
+    mutationFn: (id: string) => deleteTag({ data: { id } }),
     onMutate: async (id) => {
       await queryClient.cancelQueries({ queryKey });
 

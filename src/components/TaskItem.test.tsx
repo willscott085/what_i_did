@@ -68,7 +68,7 @@ it("sends only the edited field, then follows newer values again", async () => {
 
   await waitFor(() => expect(updateTask).toHaveBeenCalledOnce());
   expect(updateTask).toHaveBeenCalledWith({
-    data: { id: "tsk_1", title: "Old title!", userId: "1" },
+    data: { id: "tsk_1", title: "Old title!" },
   });
 
   update({ title: "Old title!" });

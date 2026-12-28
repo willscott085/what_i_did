@@ -3,6 +3,7 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import z from "zod";
 import { db } from "~/db";
 import { items, itemTags } from "~/db/schema";
+import { DEFAULT_USER_ID } from "~/db/user";
 import { idString } from "~/utils/validation";
 import type { Event } from "./types";
 
@@ -32,7 +33,6 @@ function toEvent(
 export const fetchEventsByTag = createServerFn({ method: "GET" })
   .inputValidator(
     z.object({
-      userId: idString,
       tagId: idString,
     }),
   )
@@ -44,7 +44,7 @@ export const fetchEventsByTag = createServerFn({ method: "GET" })
       .innerJoin(itemTags, eq(itemTags.itemId, items.id))
       .where(
         and(
-          eq(items.userId, data.userId),
+          eq(items.userId, DEFAULT_USER_ID),
           eq(items.type, "event"),
           eq(itemTags.tagId, data.tagId),
         ),

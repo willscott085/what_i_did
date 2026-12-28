@@ -83,7 +83,7 @@ describe("anchor and zone", () => {
       "createSchedule",
       () =>
         createSchedule({
-          data: { itemId: "itm", reminderTime, userId: "1" },
+          data: { itemId: "itm", reminderTime },
         }),
     ],
     [
@@ -91,7 +91,7 @@ describe("anchor and zone", () => {
       async () =>
         (
           await createEventWithSchedule({
-            data: { title: "e", reminderTime, userId: "1" },
+            data: { title: "e", reminderTime },
           })
         ).schedule,
     ],
@@ -118,7 +118,7 @@ describe("anchor and zone", () => {
     await insertSchedule();
     setRequestTimeZone(cookie);
 
-    await updateSchedule({ data: { id: "sch", reminderTime, userId: "1" } });
+    await updateSchedule({ data: { id: "sch", reminderTime } });
 
     expect(await read()).toMatchObject({
       reminderTime,
@@ -135,7 +135,7 @@ describe("anchor and zone", () => {
       "an unchanged rule",
       () =>
         updateSchedule({
-          data: { id: "sch", rrule: DAILY, cloneOnFire: true, userId: "1" },
+          data: { id: "sch", rrule: DAILY, cloneOnFire: true },
         }),
     ],
   ])("%s leaves both alone", async (_name, act) => {
@@ -211,7 +211,7 @@ describe("recurrence", () => {
       await insertSchedule(row);
       setRequestTimeZone("Asia/Tokyo");
 
-      await updateSchedule({ data: { id: "sch", rrule, userId: "1" } });
+      await updateSchedule({ data: { id: "sch", rrule } });
 
       expect(await read()).toMatchObject({
         anchorTime,
@@ -244,7 +244,7 @@ describe("recurrence", () => {
 describe("snooze", () => {
   const snoozedUntil = "2026-03-05T15:00:00.000Z";
   const update = (data: { reminderTime?: string; rrule?: string }) =>
-    updateSchedule({ data: { id: "sch", userId: "1", ...data } });
+    updateSchedule({ data: { id: "sch", ...data } });
 
   it.each([
     [
@@ -256,7 +256,7 @@ describe("snooze", () => {
       "a title edit keeps",
       async () => {
         await updateReminderItem({
-          data: { itemId: "itm", title: "New", userId: "1" },
+          data: { itemId: "itm", title: "New" },
         });
         await update({ rrule: DAILY });
       },
@@ -367,7 +367,7 @@ it("fillScheduleTimeZones fills only this user's unset zones, once", async () =>
     );
   const fill = async (cookie: string | null) => {
     setRequestTimeZone(cookie);
-    await fillScheduleTimeZones({ data: { userId: "1" } });
+    await fillScheduleTimeZones();
   };
 
   await fill(null);

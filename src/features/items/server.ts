@@ -1,7 +1,7 @@
 import { and, asc, eq, isNull, lt, sql } from "drizzle-orm";
-import { generateNKeysBetween } from "fractional-indexing";
+import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import { db } from "~/db";
-import { items } from "~/db/schema";
+import { items, itemTags } from "~/db/schema";
 import { TagSummary } from "~/features/items/types";
 import { instantInZone } from "~/utils/time-zone";
 
@@ -33,6 +33,82 @@ export const itemColumns = {
     "tags",
   ),
 };
+
+// ─── Create ──────────────────────────────────────────────────────────
+
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type ItemType = "task" | "note" | "event";
+
+const ID_PREFIX: Record<ItemType, string> = {
+  task: "tsk",
+  note: "nte",
+  event: "evt",
+};
+
+/** Highest sort key among the open top-level items on a date (or undated). */
+export async function lastSortKey(
+  executor: Pick<Transaction, "select">,
+  userId: string,
+  type: ItemType,
+  date: string | null,
+): Promise<string | null> {
+  const [row] = await executor
+    .select({ max: sql<string | null>`MAX(${items.sortOrder})` })
+    .from(items)
+    .where(
+      and(
+        eq(items.userId, userId),
+        eq(items.type, type),
+        isNull(items.parentItemId),
+        isNull(items.dateCompleted),
+        date ? eq(items.date, date) : isNull(items.date),
+      ),
+    );
+  return row?.max ?? null;
+}
+
+/** Insert an item with its tags, last in the list for its date. */
+export async function insertItem(
+  tx: Transaction,
+  item: {
+    userId: string;
+    type: ItemType;
+    title: string;
+    content?: string | null;
+    date?: string | null;
+    parentItemId?: string | null;
+    tagIds?: string[];
+  },
+) {
+  const { tagIds = [], ...values } = item;
+  const id = `${ID_PREFIX[item.type]}_${crypto.randomUUID()}`;
+  const now = new Date().toISOString();
+  const lastKey = await lastSortKey(
+    tx,
+    item.userId,
+    item.type,
+    item.date ?? null,
+  );
+
+  const [created] = await tx
+    .insert(items)
+    .values({
+      ...values,
+      id,
+      sortOrder: generateKeyBetween(lastKey, null),
+      dateCreated: now,
+      dateUpdated: now,
+    })
+    .returning();
+
+  if (tagIds.length > 0) {
+    await tx
+      .insert(itemTags)
+      .values(tagIds.map((tagId) => ({ itemId: id, tagId })));
+  }
+
+  return created;
+}
 
 // ─── Content length ──────────────────────────────────────────────────
 
@@ -95,20 +171,7 @@ export async function rollForwardStaleTasks(userId: string, todayStr: string) {
 
   if (staleTasks.length === 0) return;
 
-  const [maxRow] = await db
-    .select({ max: sql<string | null>`MAX(${items.sortOrder})` })
-    .from(items)
-    .where(
-      and(
-        eq(items.userId, userId),
-        eq(items.type, "task"),
-        isNull(items.dateCompleted),
-        isNull(items.parentItemId),
-        eq(items.date, todayStr),
-      ),
-    );
-
-  const lastKey = maxRow?.max ?? null;
+  const lastKey = await lastSortKey(db, userId, "task", todayStr);
   const newKeys = generateNKeysBetween(lastKey, null, staleTasks.length);
 
   const valuesList = sql.join(

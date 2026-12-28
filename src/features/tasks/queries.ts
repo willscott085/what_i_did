@@ -1,5 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
-import { DEFAULT_USER_ID, tasksQueryKeys } from "./consts";
+import { tasksQueryKeys } from "./consts";
 import {
   fetchBacklogTasks,
   fetchSubtasks,
@@ -13,7 +13,7 @@ export const fetchTaskQueryOptions = (taskId: string) =>
     queryKey: tasksQueryKeys.byId(taskId),
     queryFn: () =>
       fetchTaskWithRelations({
-        data: { taskId, userId: DEFAULT_USER_ID },
+        data: { taskId },
       }),
   });
 
@@ -22,26 +22,24 @@ export const fetchSubtasksQueryOptions = (parentTaskId: string) =>
     queryKey: tasksQueryKeys.subtasks(parentTaskId),
     queryFn: () =>
       fetchSubtasks({
-        data: { parentTaskId, userId: DEFAULT_USER_ID },
+        data: { parentTaskId },
       }),
   });
 
 export const fetchTasksForDateQueryOptions = (date: string) =>
   queryOptions({
     queryKey: tasksQueryKeys.byDate(date),
-    queryFn: () =>
-      fetchTasksForDate({ data: { userId: DEFAULT_USER_ID, date } }),
+    queryFn: () => fetchTasksForDate({ data: { date } }),
   });
 
 export const fetchBacklogTasksQueryOptions = () =>
   queryOptions({
     queryKey: [...tasksQueryKeys.backlog],
-    queryFn: () => fetchBacklogTasks({ data: { userId: DEFAULT_USER_ID } }),
+    queryFn: () => fetchBacklogTasks(),
   });
 
 export const fetchTasksByTagQueryOptions = (tagId: string) =>
   queryOptions({
     queryKey: tasksQueryKeys.byTag(tagId),
-    queryFn: () =>
-      fetchTasksByTag({ data: { userId: DEFAULT_USER_ID, tagId } }),
+    queryFn: () => fetchTasksByTag({ data: { tagId } }),
   });

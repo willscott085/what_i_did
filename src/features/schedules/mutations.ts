@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { schedulesQueryKeys, DEFAULT_USER_ID } from "./consts";
+import { schedulesQueryKeys } from "./consts";
 import { eventsQueryKeys } from "../events/consts";
 import { notesQueryKeys } from "../notes/consts";
 import { tasksQueryKeys } from "../tasks/consts";
@@ -26,8 +26,7 @@ export function useCreateSchedule() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (input: CreateScheduleInput) =>
-      createSchedule({ data: { ...input, userId: DEFAULT_USER_ID } }),
+    mutationFn: (input: CreateScheduleInput) => createSchedule({ data: input }),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: schedulesQueryKeys.all });
       // Explicit per-item invalidation — `all` already prefix-matches
@@ -45,8 +44,7 @@ export function useUpdateSchedule() {
 
   return useMutation({
     meta: { hasOwnErrorToast: true }, // ReminderDialog
-    mutationFn: (input: UpdateScheduleInput) =>
-      updateSchedule({ data: { ...input, userId: DEFAULT_USER_ID } }),
+    mutationFn: (input: UpdateScheduleInput) => updateSchedule({ data: input }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: schedulesQueryKeys.all });
     },
@@ -59,7 +57,7 @@ export function useUpdateReminderItem() {
   return useMutation({
     meta: { hasOwnErrorToast: true }, // ReminderDialog
     mutationFn: (input: UpdateReminderItemInput) =>
-      updateReminderItem({ data: { ...input, userId: DEFAULT_USER_ID } }),
+      updateReminderItem({ data: input }),
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: schedulesQueryKeys.all });
       queryClient.invalidateQueries({ queryKey: eventsQueryKeys.all });
@@ -75,7 +73,7 @@ export function useDeleteSchedule() {
   return useMutation({
     mutationFn: (scheduleId: string) =>
       deleteSchedule({
-        data: { scheduleId, userId: DEFAULT_USER_ID },
+        data: { scheduleId },
       }),
     onMutate: async (scheduleId) => {
       await queryClient.cancelQueries({ queryKey: schedulesQueryKeys.all });
@@ -116,7 +114,7 @@ export function useSnoozeSchedule() {
   return useMutation({
     mutationFn: (input: { scheduleId: string; duration: SnoozeDuration }) =>
       snoozeSchedule({
-        data: { ...input, userId: DEFAULT_USER_ID },
+        data: input,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: schedulesQueryKeys.all });
@@ -130,7 +128,7 @@ export function useDismissSchedule() {
   return useMutation({
     mutationFn: (scheduleId: string) =>
       dismissSchedule({
-        data: { scheduleId, userId: DEFAULT_USER_ID },
+        data: { scheduleId },
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: schedulesQueryKeys.all });
@@ -145,7 +143,7 @@ export function useCreateEventWithSchedule() {
     meta: { hasOwnErrorToast: true }, // ReminderDialog
     mutationFn: (input: CreateEventWithScheduleInput) =>
       createEventWithSchedule({
-        data: { ...input, userId: DEFAULT_USER_ID },
+        data: input,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: schedulesQueryKeys.all });

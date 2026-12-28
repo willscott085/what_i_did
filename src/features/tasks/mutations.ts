@@ -7,7 +7,7 @@ import {
   patchTask,
   relocateTask,
 } from "./cache";
-import { DEFAULT_USER_ID, tasksQueryKeys } from "./consts";
+import { tasksQueryKeys } from "./consts";
 import {
   completeTask,
   createTask,
@@ -22,8 +22,7 @@ export const useReorderTasks = ({ onError }: { onError?: () => void } = {}) => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (taskIds: string[]) =>
-      reorderTasks({ data: { taskIds, userId: DEFAULT_USER_ID } }),
+    mutationFn: (taskIds: string[]) => reorderTasks({ data: { taskIds } }),
     onMutate: async (taskIds: string[]) => {
       const newKeys = generateNKeysBetween(null, null, taskIds.length);
       const reorderedIds = new Set(taskIds);
@@ -57,8 +56,7 @@ export const useCreateTask = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (input: CreateTaskInput) =>
-      createTask({ data: { ...input, userId: DEFAULT_USER_ID } }),
+    mutationFn: (input: CreateTaskInput) => createTask({ data: input }),
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: tasksQueryKeys.all });
     },
@@ -69,8 +67,7 @@ export const useUpdateFullTask = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (input: UpdateTaskInput) =>
-      updateTask({ data: { ...input, userId: DEFAULT_USER_ID } }),
+    mutationFn: (input: UpdateTaskInput) => updateTask({ data: input }),
     onMutate: async (input) => {
       const { id, tagIds: _, ...patch } = input;
       const current = findCachedTask(queryClient, id);
@@ -108,7 +105,7 @@ export const useMoveTaskToDate = () => {
       dateCompleted?: string | null;
     }) =>
       moveTaskToDate({
-        data: { taskId, date, userId: DEFAULT_USER_ID, dateCompleted },
+        data: { taskId, date, dateCompleted },
       }),
     onMutate: async (vars) => {
       let { dateCompleted } = vars;
@@ -159,8 +156,7 @@ export const useDeleteTask = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (taskId: string) =>
-      deleteTask({ data: { taskId, userId: DEFAULT_USER_ID } }),
+    mutationFn: (taskId: string) => deleteTask({ data: { taskId } }),
     onMutate: async (taskId) => {
       const rollback = await optimisticTaskUpdate(queryClient, (list) =>
         list.filter((t) => t.id !== taskId),
@@ -189,7 +185,7 @@ export const useCompleteTask = () => {
       dateCompleted: string | null;
     }) =>
       completeTask({
-        data: { taskId, dateCompleted, userId: DEFAULT_USER_ID },
+        data: { taskId, dateCompleted },
       }),
     onMutate: async ({ taskId, dateCompleted }) => {
       // Update in place \u2014 don't re-sort. Keeping the row in its current slot
