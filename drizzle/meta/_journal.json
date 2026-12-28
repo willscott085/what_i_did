@@ -64,6 +64,13 @@
       "when": 1798486079179,
       "tag": "0008_repair_skipped_migrations",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798486689428,
+      "tag": "0009_schedule_anchor_and_time_zone",
+      "breakpoints": true
     }
   ]
 }

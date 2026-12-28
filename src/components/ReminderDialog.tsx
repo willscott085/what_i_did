@@ -68,7 +68,7 @@ function ReminderDialogForm({
   // mutation, so this prop is fresh — no secondary fetch required.
   const [title, setTitle] = useState(reminder?.itemTitle ?? "");
   const [content, setContent] = useState(reminder?.itemContent ?? "");
-  const [reminderTime, setReminderTime] = useState(() => {
+  const [initialReminderTime] = useState(() => {
     if (reminder?.reminderTime) {
       return toLocalDatetimeValue(reminder.reminderTime);
     }
@@ -77,6 +77,7 @@ function ReminderDialogForm({
     d.setHours(d.getHours() + 1, 0, 0, 0);
     return toLocalDatetimeValue(d.toISOString());
   });
+  const [reminderTime, setReminderTime] = useState(initialReminderTime);
   const [rrule, setRrule] = useState<string | null>(reminder?.rrule ?? null);
   const [cloneOnFire, setCloneOnFire] = useState(
     reminder?.cloneOnFire ?? false,
@@ -114,10 +115,11 @@ function ReminderDialogForm({
           });
         }
 
-        // Update schedule
+        // Sending a time cancels any snooze, so only send an edited one.
         await updateSchedule({
           id: reminder.id,
-          reminderTime: isoTime,
+          reminderTime:
+            reminderTime !== initialReminderTime ? isoTime : undefined,
           rrule: rrule ?? null,
           cloneOnFire,
         });

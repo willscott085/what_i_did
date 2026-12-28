@@ -6,10 +6,7 @@ import journal from "../../drizzle/meta/_journal.json";
 
 // Already released with timestamps older than their predecessor. Repaired by
 // 0008; do not add to this list, fix the new entry's `when` instead.
-const OUT_OF_ORDER = [
-  "0005_moaning_mathemanic",
-  "0007_clumsy_johnny_storm",
-];
+const OUT_OF_ORDER = ["0005_moaning_mathemanic", "0007_clumsy_johnny_storm"];
 
 const migrations = readMigrationFiles({ migrationsFolder: "drizzle" });
 const total = migrations.length;
@@ -132,6 +129,37 @@ describe("0008 repair", () => {
     await db.exec("DELETE FROM items WHERE id = 'parent'");
     expect((await parents()).rows).toEqual([
       { id: "orphan", parent_item_id: null },
+    ]);
+  });
+});
+
+describe("0009 schedule anchor", () => {
+  it("backfills anchor_time on existing rows and leaves the zone unset", async () => {
+    const before = await deploy([
+      journal.entries.findIndex(
+        (entry) => entry.tag === "0009_schedule_anchor_and_time_zone",
+      ),
+    ]);
+    await before.db.exec(`
+      INSERT INTO items (id, type, title, user_id, date_created, date_updated)
+      VALUES ('itm', 'task', 't', '1', 'd', 'd');
+      INSERT INTO schedules (id, item_id, reminder_time, rrule, status, date_created, date_updated)
+      VALUES ('once', 'itm', '2026-01-05T09:00:00.000Z', NULL, 'dismissed', 'd', 'd'),
+             ('daily', 'itm', '2026-02-05T17:30:00.000Z', 'RRULE:FREQ=DAILY', 'active', 'd', 'd');
+    `);
+
+    const { db } = await deploy([total], before.db, before.latest);
+
+    const { rows } = await db.query(
+      "SELECT id, anchor_time, time_zone FROM schedules ORDER BY id",
+    );
+    expect(rows).toEqual([
+      {
+        id: "daily",
+        anchor_time: "2026-02-05T17:30:00.000Z",
+        time_zone: null,
+      },
+      { id: "once", anchor_time: "2026-01-05T09:00:00.000Z", time_zone: null },
     ]);
   });
 });

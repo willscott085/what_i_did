@@ -1,10 +1,11 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { format, isValid, parseISO } from "date-fns";
+import { isValid, parseISO } from "date-fns";
 import { useAppLayout } from "~/components/AppLayoutContext";
 import { DayView } from "~/components/DayView";
 import { fetchNotesForDateQueryOptions } from "~/features/notes/queries";
 import { schedulesQueryOptions } from "~/features/schedules/queries";
 import { fetchTasksForDateQueryOptions } from "~/features/tasks/queries";
+import { getToday } from "~/utils/today";
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -16,7 +17,7 @@ export const Route = createFileRoute("/_app/day/$date")({
     if (!DATE_REGEX.test(params.date) || !isValid(parseISO(params.date))) {
       throw redirect({
         to: "/day/$date",
-        params: { date: format(new Date(), "yyyy-MM-dd") },
+        params: { date: getToday() },
         replace: true,
       });
     }

@@ -12,8 +12,10 @@ import {
   schedules,
   scheduleHistory,
 } from "~/db/schema";
+import { getRequestTimeZone } from "~/utils/request-time-zone";
+import { dateInZone, instantInZone } from "~/utils/time-zone";
 import { SNOOZE_DURATIONS, type SnoozeDuration } from "./consts";
-import { getNextOccurrence } from "./recurrence";
+import { getNextOccurrence, reanchor } from "./recurrence";
 import type { Schedule, ScheduleHistoryEntry, ScheduleWithItem } from "./types";
 
 // Boot the server-side scheduler once per Node process.
@@ -59,12 +61,13 @@ function toSchedule(r: typeof schedules.$inferSelect): Schedule {
   };
 }
 
-function computeSnoozedUntil(duration: SnoozeDuration): string {
+function computeSnoozedUntil(
+  duration: SnoozeDuration,
+  timeZone: string,
+): string {
   if (duration === "tomorrow9am") {
-    const tomorrow = new Date();
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    tomorrow.setHours(9, 0, 0, 0);
-    return tomorrow.toISOString();
+    const today = dateInZone(new Date(), timeZone);
+    return instantInZone(today, timeZone, { days: 1, hour: 9 }).toISOString();
   }
   const ms = SNOOZE_DURATIONS[duration] as number;
   return new Date(Date.now() + ms).toISOString();
@@ -224,6 +227,8 @@ export const createSchedule = createServerFn({ method: "POST" })
         id,
         itemId: data.itemId,
         reminderTime: data.reminderTime,
+        anchorTime: data.reminderTime,
+        timeZone: getRequestTimeZone(),
         rrule: data.rrule ?? null,
         snoozedUntil: null,
         cloneOnFire: data.cloneOnFire ?? false,
@@ -253,21 +258,78 @@ export const updateSchedule = createServerFn({ method: "POST" })
     const { id, userId, ...updates } = data;
 
     // Verify the schedule belongs to the user
-    const [owned] = await db
-      .select({ id: schedules.id })
+    const [current] = await db
+      .select({
+        reminderTime: schedules.reminderTime,
+        anchorTime: schedules.anchorTime,
+        rrule: schedules.rrule,
+        timeZone: schedules.timeZone,
+      })
       .from(schedules)
       .innerJoin(items, eq(items.id, schedules.itemId))
       .where(and(eq(schedules.id, id), eq(items.userId, userId)));
 
-    if (!owned) return null;
+    if (!current) return null;
+
+    const timeChanged = updates.reminderTime !== undefined;
+    const ruleChanged =
+      updates.rrule !== undefined && updates.rrule !== current.rrule;
+
+    // A new time restarts the series in the browser's zone. A new rule keeps
+    // the series' time of day, so it also keeps the schedule's zone.
+    const series = timeChanged
+      ? {
+          anchorTime: updates.reminderTime,
+          timeZone: getRequestTimeZone() ?? current.timeZone,
+        }
+      : ruleChanged && {
+          anchorTime: reanchor(
+            updates.rrule ?? current.rrule!,
+            {
+              anchorTime: current.anchorTime ?? current.reminderTime,
+              timeZone: current.timeZone,
+            },
+            current.reminderTime,
+          ),
+          timeZone: current.timeZone ?? getRequestTimeZone(),
+        };
 
     const [result] = await db
       .update(schedules)
-      .set({ ...updates, dateUpdated: new Date().toISOString() })
+      .set({
+        ...updates,
+        ...(timeChanged && { status: "active", snoozedUntil: null }),
+        ...series,
+        dateUpdated: new Date().toISOString(),
+      })
       .where(eq(schedules.id, id))
       .returning();
 
     return result ? toSchedule(result) : null;
+  });
+
+/** Give schedules created before time zones were stored the browser's zone. */
+export const fillScheduleTimeZones = createServerFn({ method: "POST" })
+  .inputValidator(z.object({ userId: z.string().min(1) }))
+  .handler(async ({ data }) => {
+    const timeZone = getRequestTimeZone();
+    if (!timeZone) return;
+
+    await db
+      .update(schedules)
+      .set({ timeZone })
+      .where(
+        and(
+          isNull(schedules.timeZone),
+          inArray(
+            schedules.itemId,
+            db
+              .select({ id: items.id })
+              .from(items)
+              .where(eq(items.userId, data.userId)),
+          ),
+        ),
+      );
   });
 
 export const updateReminderItem = createServerFn({ method: "POST" })
@@ -348,7 +410,10 @@ export const snoozeSchedule = createServerFn({ method: "POST" })
     }),
   )
   .handler(async ({ data }) => {
-    const snoozedUntil = computeSnoozedUntil(data.duration);
+    const snoozedUntil = computeSnoozedUntil(
+      data.duration,
+      getRequestTimeZone() ?? "UTC",
+    );
     const now = new Date().toISOString();
     console.info(
       `Snoozing schedule ${data.scheduleId} until ${snoozedUntil}...`,
@@ -413,7 +478,15 @@ export const dismissSchedule = createServerFn({ method: "POST" })
       const afterDate = new Date(
         Math.max(Date.parse(current.schedule.reminderTime), Date.now()),
       );
-      const nextDate = getNextOccurrence(current.schedule.rrule, afterDate);
+      const nextDate = getNextOccurrence(
+        current.schedule.rrule,
+        {
+          anchorTime:
+            current.schedule.anchorTime ?? current.schedule.reminderTime,
+          timeZone: current.schedule.timeZone,
+        },
+        afterDate,
+      );
       if (nextDate) {
         const result = await db.transaction(async (tx) => {
           const [updated] = await tx
@@ -560,6 +633,8 @@ export const createEventWithSchedule = createServerFn({ method: "POST" })
           id: scheduleId,
           itemId: eventId,
           reminderTime: data.reminderTime,
+          anchorTime: data.reminderTime,
+          timeZone: getRequestTimeZone(),
           rrule: data.rrule ?? null,
           snoozedUntil: null,
           cloneOnFire: data.cloneOnFire ?? false,

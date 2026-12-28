@@ -93,6 +93,8 @@ export const schedules = pgTable("schedules", {
     .notNull()
     .references(() => items.id, { onDelete: "cascade" }),
   reminderTime: text("reminder_time").notNull(),
+  anchorTime: text("anchor_time"), // start of the series; only user edits move it; null means reminderTime
+  timeZone: text("time_zone"), // IANA; null computes in UTC
   rrule: text("rrule"),
   snoozedUntil: text("snoozed_until"),
   cloneOnFire: boolean("clone_on_fire").notNull().default(false),

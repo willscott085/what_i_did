@@ -1,8 +1,11 @@
 import { Toaster } from "sonner";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "~/tests/TestUtils";
-import { updateReminderItem, updateSchedule } from "~/features/schedules/server";
+import { fireEvent, render, screen, waitFor } from "~/tests/TestUtils";
+import {
+  updateReminderItem,
+  updateSchedule,
+} from "~/features/schedules/server";
 import type { ScheduleWithItem } from "~/features/schedules/types";
 import { ReminderDialog } from "./ReminderDialog";
 
@@ -71,7 +74,8 @@ function openDialog(overrides: Partial<ScheduleWithItem> = {}) {
   };
 }
 
-const sentItemUpdate = () => vi.mocked(updateReminderItem).mock.calls[0][0].data;
+const sentItemUpdate = () =>
+  vi.mocked(updateReminderItem).mock.calls[0][0].data;
 
 beforeEach(() => {
   vi.mocked(updateReminderItem).mockReset();
@@ -164,8 +168,44 @@ describe("editing a reminder", () => {
     expect(updateSchedule).toHaveBeenCalledOnce();
   });
 
+  const sentTime = () =>
+    vi.mocked(updateSchedule).mock.calls[0][0].data.reminderTime;
+
+  // A sent time cancels a snooze. Seconds are lost in the picker's value.
+  it("sends no time when only the title is edited", async () => {
+    const { user, title, save } = openDialog({
+      reminderTime: "2026-06-01T09:00:30.500Z",
+    });
+
+    await user.type(title, "!");
+    await user.click(save);
+
+    await waitFor(() => expect(updateSchedule).toHaveBeenCalledOnce());
+    expect(sentTime()).toBeUndefined();
+  });
+
+  it("sends an edited time", async () => {
+    const { user, save } = openDialog();
+
+    await user.click(
+      screen.getByRole("button", { name: "Pick a date & time" }),
+    );
+    fireEvent.change(screen.getByLabelText("Time"), {
+      target: { value: "10:30" },
+    });
+    await user.keyboard("{Escape}");
+    await user.click(save);
+
+    await waitFor(() => expect(updateSchedule).toHaveBeenCalledOnce());
+    const expected = new Date("2026-06-01T09:00:00.000Z");
+    expected.setHours(10, 30);
+    expect(sentTime()).toBe(expected.toISOString());
+  });
+
   it("shows a toast and stays open when the item update is rejected", async () => {
-    vi.mocked(updateReminderItem).mockRejectedValue(new Error("Item not found"));
+    vi.mocked(updateReminderItem).mockRejectedValue(
+      new Error("Item not found"),
+    );
     const { user, title, save, onOpenChange } = openDialog();
 
     await user.type(title, "!");

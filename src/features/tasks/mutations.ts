@@ -215,7 +215,8 @@ export const useMoveTaskToDate = () => {
         if (date > today) {
           dateCompleted = null;
         } else {
-          dateCompleted = `${date}T00:00:00.000Z`;
+          // Noon in the browser's zone, which is always on that date.
+          dateCompleted = new Date(`${date}T12:00:00`).toISOString();
         }
         // Update the server call payload
         vars.dateCompleted = dateCompleted;

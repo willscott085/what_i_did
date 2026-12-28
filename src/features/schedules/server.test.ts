@@ -191,6 +191,7 @@ describe("reminder lists", () => {
       id: "sch",
       itemId: "itm",
       reminderTime: "2999-01-01T09:00:00.000Z",
+      anchorTime: "2999-01-01T09:00:00.000Z",
       dateCreated: STAMP,
       dateUpdated: STAMP,
     });

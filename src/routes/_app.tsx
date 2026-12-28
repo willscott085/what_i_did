@@ -31,10 +31,15 @@ import { ReminderDialog } from "~/components/ReminderDialog";
 import { TaskDialog } from "~/components/TaskDialog";
 import { Note } from "~/features/notes/types";
 import { TIME_SENSITIVE_QUERY_KEYS } from "~/features/queryKeys";
-import { schedulesQueryKeys } from "~/features/schedules/consts";
+import {
+  DEFAULT_USER_ID,
+  schedulesQueryKeys,
+} from "~/features/schedules/consts";
+import { fillScheduleTimeZones } from "~/features/schedules/server";
 import { initForegroundReminderListener } from "~/features/schedules/sw-registration";
 import type { ScheduleWithItem } from "~/features/schedules/types";
 import { Task } from "~/features/tasks/types";
+import { writeTimeZoneCookie } from "~/utils/time-zone";
 
 export const Route = createFileRoute("/_app")({
   component: AppLayout,
@@ -81,6 +86,7 @@ function AppLayout() {
       const today = format(new Date(), "yyyy-MM-dd");
       const wasDate = lastActiveDateRef.current;
       lastActiveDateRef.current = today;
+      writeTimeZoneCookie();
 
       // If the date rolled over and we're on the old "today", navigate to the new today
       if (wasDate !== today && dateParam === wasDate) {
@@ -107,6 +113,12 @@ function AppLayout() {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [dateParam, navigate, queryClient]);
+
+  useEffect(() => {
+    fillScheduleTimeZones({ data: { userId: DEFAULT_USER_ID } }).catch((err) =>
+      console.error("Failed to set reminder time zones:", err),
+    );
+  }, []);
 
   // ─── Foreground reminder listener ────────────────────────────────
   // When the notification SW receives a push while the app is visible it

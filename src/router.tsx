@@ -4,8 +4,12 @@ import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query
 import { routeTree } from './routeTree.gen'
 import { DefaultCatchBoundary } from './components/DefaultCatchBoundary'
 import { NotFound } from './components/NotFound'
+import { writeTimeZoneCookie } from './utils/time-zone'
 
 export function getRouter() {
+  // Before hydration, so the first client request already carries the zone.
+  if (typeof document !== 'undefined') writeTimeZoneCookie()
+
   const queryClient = new QueryClient()
 
   const router = createRouter({

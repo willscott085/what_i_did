@@ -2,6 +2,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { generateKeyBetween } from "fractional-indexing";
 import { db } from "~/db";
 import { items, itemTags, schedules, scheduleHistory } from "~/db/schema";
+import { dateInZone } from "~/utils/time-zone";
 import { getNextOccurrence } from "./recurrence";
 
 // Kept in its own module so `server.ts` can reach it via a dynamic import
@@ -9,9 +10,6 @@ import { getNextOccurrence } from "./recurrence";
 // bodies (and their imports) from the client bundle; a top-level re-export
 // from `server.ts` would keep this code — and therefore `db` / `postgres` —
 // in the browser build.
-
-const toLocalDateString = (d: Date) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 /**
  * Core fire logic, callable without a Start server-function request context.
@@ -23,7 +21,6 @@ export async function fireScheduleImpl(
   userId: string,
 ): Promise<{ fired: boolean; createdItemId: string | null }> {
   const now = new Date().toISOString();
-  const todayStr = toLocalDateString(new Date());
   console.info(`Firing schedule ${scheduleId}...`);
 
   const [current] = await db
@@ -36,6 +33,7 @@ export async function fireScheduleImpl(
 
   const schedule = current.schedules;
   const item = current.items;
+  const todayStr = dateInZone(new Date(now), schedule.timeZone ?? "UTC");
 
   let createdItemId: string | null = null;
 
@@ -102,7 +100,14 @@ export async function fireScheduleImpl(
     const afterDate = new Date(
       Math.max(Date.parse(schedule.reminderTime), Date.now()),
     );
-    const nextDate = getNextOccurrence(schedule.rrule, afterDate);
+    const nextDate = getNextOccurrence(
+      schedule.rrule,
+      {
+        anchorTime: schedule.anchorTime ?? schedule.reminderTime,
+        timeZone: schedule.timeZone,
+      },
+      afterDate,
+    );
 
     if (nextDate) {
       await db

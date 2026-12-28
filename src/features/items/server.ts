@@ -15,9 +15,8 @@ import z from "zod";
 import { db } from "~/db";
 import { items, itemTags, itemMetadata, tags } from "~/db/schema";
 import { TagSummary } from "~/features/items/types";
-
-const toLocalDateString = (d: Date) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+import { getRequestTimeZone } from "~/utils/request-time-zone";
+import { dateInZone, instantInZone } from "~/utils/time-zone";
 
 // ─── Computed columns ────────────────────────────────────────────────
 
@@ -48,23 +47,39 @@ export const itemColumns = {
   ),
 };
 
+// ─── Completion day ──────────────────────────────────────────────────
+
+/**
+ * Whether an item was completed on a calendar date in a zone. Moving a
+ * completed task used to store the target date as exact UTC midnight; those
+ * rows keep that date in every zone.
+ */
+export function completedOnDate(date: string, timeZone: string) {
+  const start = instantInZone(date, timeZone).toISOString();
+  const end = instantInZone(date, timeZone, { days: 1 }).toISOString();
+
+  return sql`CASE
+    WHEN ${items.dateCompleted} LIKE '%T00:00:00.000Z'
+      THEN ${items.dateCompleted} = ${`${date}T00:00:00.000Z`}
+    ELSE CAST(${items.dateCompleted} AS timestamptz) >= ${start}::timestamptz
+      AND CAST(${items.dateCompleted} AS timestamptz) < ${end}::timestamptz
+  END`;
+}
+
 // ─── Roll forward stale tasks ────────────────────────────────────────
 
-export async function rollForwardStaleTasks(userId: string) {
-  const todayStr = toLocalDateString(new Date());
+export async function rollForwardStaleTasks(userId: string, todayStr: string) {
+  const isStale = and(
+    eq(items.userId, userId),
+    eq(items.type, "task"),
+    isNull(items.dateCompleted),
+    lt(items.date, todayStr),
+  );
 
   const staleTasks = await db
-    .select({ id: items.id, sortOrder: items.sortOrder })
+    .select({ id: items.id })
     .from(items)
-    .where(
-      and(
-        eq(items.userId, userId),
-        eq(items.type, "task"),
-        isNull(items.dateCompleted),
-        isNotNull(items.date),
-        lt(items.date, todayStr),
-      ),
-    )
+    .where(isStale)
     .orderBy(asc(items.sortOrder));
 
   if (staleTasks.length === 0) return;
@@ -86,14 +101,15 @@ export async function rollForwardStaleTasks(userId: string) {
   const newKeys = generateNKeysBetween(lastKey, null, staleTasks.length);
 
   const valuesList = sql.join(
-    staleTasks.map((t, i) => sql`(${t.id}, ${todayStr}, ${newKeys[i]})`),
+    staleTasks.map((t, i) => sql`(${t.id}, ${newKeys[i]})`),
     sql`, `,
   );
 
+  // Re-check staleness here: a task may have been moved or completed since.
   await db.execute(
-    sql`UPDATE items SET date = v.date, sort_order = v.sort_order
-        FROM (VALUES ${valuesList}) AS v(id, date, sort_order)
-        WHERE items.id = v.id AND items.user_id = ${userId}`,
+    sql`UPDATE items SET date = ${todayStr}, sort_order = v.sort_order
+        FROM (VALUES ${valuesList}) AS v(id, sort_order)
+        WHERE items.id = v.id AND ${isStale}`,
   );
 }
 
@@ -431,9 +447,9 @@ export const fetchItemsForDate = createServerFn({ method: "GET" })
     }),
   )
   .handler(async ({ data }) => {
-    const todayStr = toLocalDateString(new Date());
-    if (data.date === todayStr) {
-      await rollForwardStaleTasks(data.userId);
+    const timeZone = getRequestTimeZone();
+    if (timeZone && data.date === dateInZone(new Date(), timeZone)) {
+      await rollForwardStaleTasks(data.userId, data.date);
     }
 
     const typeFilter = data.type ? eq(items.type, data.type) : undefined;
@@ -453,7 +469,7 @@ export const fetchItemsForDate = createServerFn({ method: "GET" })
             and(
               isNotNull(items.dateCompleted),
               eq(items.type, "task"),
-              eq(sql`CAST(${items.dateCompleted} AS date)`, data.date),
+              completedOnDate(data.date, timeZone ?? "UTC"),
             ),
           ),
         ),

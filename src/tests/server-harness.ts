@@ -19,7 +19,15 @@ for (const migration of readMigrationFiles({ migrationsFolder: "drizzle" })) {
 
 export const db = drizzle(client, { schema });
 
+let timeZoneCookie: string | null = null;
+
+/** Set the `tz` cookie sent with later server function calls. */
+export function setRequestTimeZone(value: string | null) {
+  timeZoneCookie = value;
+}
+
 export async function resetDb() {
+  timeZoneCookie = null;
   await db.execute(
     sql`TRUNCATE ${schema.items}, ${schema.tags}, ${schema.pushSubscriptions} CASCADE`,
   );
@@ -44,15 +52,25 @@ export async function loadServerFns<M>(modulePath: string): Promise<M> {
         if (!serverFn) throw new Error(`No server function named ${name}`);
 
         return async (options: { data?: unknown }) => {
-          const storage = (globalThis as Record<symbol, unknown>)[
-            Symbol.for("tanstack-start:start-storage-context")
-          ] as AsyncLocalStorage<object>;
-          const { result, error } = await storage.run(
-            {
-              contextAfterGlobalMiddlewares: {},
-              executedRequestMiddlewares: new Set(),
-            },
-            () => serverFn(options),
+          const storage = (key: string) =>
+            (globalThis as Record<symbol, unknown>)[
+              Symbol.for(`tanstack-start:${key}`)
+            ] as AsyncLocalStorage<object>;
+          const req = new Request("http://localhost", {
+            headers: timeZoneCookie
+              ? { cookie: `tz=${encodeURIComponent(timeZoneCookie)}` }
+              : {},
+          });
+          const { result, error } = await storage("event-storage").run(
+            { h3Event: { req } },
+            () =>
+              storage("start-storage-context").run(
+                {
+                  contextAfterGlobalMiddlewares: {},
+                  executedRequestMiddlewares: new Set(),
+                },
+                () => serverFn(options),
+              ),
           );
           if (error) throw error;
           return result;

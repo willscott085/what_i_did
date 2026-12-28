@@ -14,14 +14,17 @@ import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import z from "zod";
 import { db } from "~/db";
 import { items, itemTags, tags } from "~/db/schema";
-import { itemColumns, rollForwardStaleTasks } from "~/features/items/server";
+import {
+  completedOnDate,
+  itemColumns,
+  rollForwardStaleTasks,
+} from "~/features/items/server";
 import { TagSummary } from "~/features/items/types";
+import { getRequestTimeZone } from "~/utils/request-time-zone";
+import { dateInZone } from "~/utils/time-zone";
 import type { Task } from "./types";
 
 const userIdInput = z.object({ userId: z.string().min(1) });
-
-const toLocalDateString = (d: Date) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 // ─── Item → Task mapping ─────────────────────────────────────────────
 
@@ -59,9 +62,9 @@ export const fetchTasks = createServerFn({ method: "GET" })
 export const fetchInboxTasks = createServerFn({ method: "GET" })
   .inputValidator(userIdInput)
   .handler(async ({ data }) => {
-    await rollForwardStaleTasks(data.userId);
-
-    const todayStr = toLocalDateString(new Date());
+    const timeZone = getRequestTimeZone();
+    const todayStr = dateInZone(new Date(), timeZone ?? "UTC");
+    if (timeZone) await rollForwardStaleTasks(data.userId, todayStr);
 
     const rows = await db
       .select(itemColumns)
@@ -480,9 +483,9 @@ export const fetchTasksForDate = createServerFn({ method: "GET" })
     }),
   )
   .handler(async ({ data }) => {
-    const todayStr = toLocalDateString(new Date());
-    if (data.date === todayStr) {
-      await rollForwardStaleTasks(data.userId);
+    const timeZone = getRequestTimeZone();
+    if (timeZone && data.date === dateInZone(new Date(), timeZone)) {
+      await rollForwardStaleTasks(data.userId, data.date);
     }
 
     const rows = await db
@@ -497,7 +500,7 @@ export const fetchTasksForDate = createServerFn({ method: "GET" })
             and(isNull(items.dateCompleted), eq(items.date, data.date)),
             and(
               isNotNull(items.dateCompleted),
-              eq(sql`CAST(${items.dateCompleted} AS date)`, data.date),
+              completedOnDate(data.date, timeZone ?? "UTC"),
             ),
           ),
         ),
