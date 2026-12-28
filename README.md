@@ -95,6 +95,8 @@ The `/reminders` page surfaces a permission banner that walks users through gran
 
 ## Production Deployment
 
+> **The app has no login.** Anyone who can reach it can read, change and delete all data. Run it only on a private network (for example a VPN) or behind a proxy that authenticates every request. Never expose it directly to the internet.
+
 The image is published to GHCR by `.github/workflows/deploy.yml` on every push to `main`. The runtime container expects:
 
 - `DATABASE_URL` — required. Migrations are applied automatically on container start by `boot.mjs` (idempotent — drizzle tracks applied migrations via the `__drizzle_migrations` table).
