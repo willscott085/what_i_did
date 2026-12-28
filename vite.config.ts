@@ -20,6 +20,14 @@ export default defineConfig({
     nitro(),
     viteReact(),
     tailwindcss(),
+    // TanStack Start pre-bundles React, which gives tests a second copy of it.
+    !!process.env.VITEST && {
+      name: "vitest-no-prebundle",
+      enforce: "post",
+      configEnvironment: (_name, config) => {
+        config.optimizeDeps = { noDiscovery: true, include: [] };
+      },
+    },
   ],
   optimizeDeps: {
     include: ["rrule"],

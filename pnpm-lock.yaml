@@ -79,7 +79,7 @@ importers:
         version: 4.1.0
       drizzle-orm:
         specifier: ^0.45.2
-        version: 0.45.2(@types/better-sqlite3@7.6.13)(better-sqlite3@12.8.0)(postgres@3.4.9)
+        version: 0.45.2(@electric-sql/pglite@0.6.4)(@types/better-sqlite3@7.6.13)(better-sqlite3@12.8.0)(postgres@3.4.9)
       fractional-indexing:
         specifier: ^3.2.0
         version: 3.2.0
@@ -88,7 +88,7 @@ importers:
         version: 0.544.0(react@19.2.5)
       nitro:
         specifier: 3.0.260415-beta
-        version: 3.0.260415-beta(better-sqlite3@12.8.0)(drizzle-orm@0.45.2(@types/better-sqlite3@7.6.13)(better-sqlite3@12.8.0)(postgres@3.4.9))(jiti@2.6.1)(lru-cache@11.3.3)(rollup@4.60.1)(vite@7.3.2(@types/node@22.19.17)(jiti@2.6.1)(lightningcss@1.32.0)(terser@5.46.1)(tsx@4.21.0))
+        version: 3.0.260415-beta(@electric-sql/pglite@0.6.4)(better-sqlite3@12.8.0)(drizzle-orm@0.45.2(@electric-sql/pglite@0.6.4)(@types/better-sqlite3@7.6.13)(better-sqlite3@12.8.0)(postgres@3.4.9))(jiti@2.6.1)(lru-cache@11.3.3)(rollup@4.60.1)(vite@7.3.2(@types/node@22.19.17)(jiti@2.6.1)(lightningcss@1.32.0)(terser@5.46.1)(tsx@4.21.0))
       postgres:
         specifier: ^3.4.9
         version: 3.4.9
@@ -129,6 +129,9 @@ importers:
         specifier: ^3.25.76
         version: 3.25.76
     devDependencies:
+      '@electric-sql/pglite':
+        specifier: ^0.6.4
+        version: 0.6.4
       '@eslint/js':
         specifier: ^10.0.1
         version: 10.0.1(eslint@10.2.0(jiti@2.6.1))
@@ -397,6 +400,9 @@ packages:
 
   '@drizzle-team/brocli@0.10.2':
     resolution: {integrity: sha512-z33Il7l5dKjUgGULTqBsQBQwckHh5AbIuxhdsIxDDiZAzBOrZO6q9ogcWC65kU382AfynTfgNumVcNIjuIua6w==}
+
+  '@electric-sql/pglite@0.6.4':
+    resolution: {integrity: sha512-iRuBmkwJ0/vjJ9YQDJC1kk5s1eZI+hiNE9bvLXF7FaO0nvLyYc31l4sek+oDmBkBYz8rJp/XK6gg3SnTdNs0vQ==}
 
   '@emnapi/core@1.9.2':
     resolution: {integrity: sha512-UC+ZhH3XtczQYfOlu3lNEkdW/p4dsJ1r/bP7H8+rhao3TTTMO1ATq/4DdIi23XuGoFY+Cz0JmCbdVl0hz9jZcA==}
@@ -4513,6 +4519,8 @@ snapshots:
 
   '@drizzle-team/brocli@0.10.2': {}
 
+  '@electric-sql/pglite@0.6.4': {}
+
   '@emnapi/core@1.9.2':
     dependencies:
       '@emnapi/wasi-threads': 1.2.1
@@ -6287,10 +6295,11 @@ snapshots:
 
   date-fns@4.1.0: {}
 
-  db0@0.3.4(better-sqlite3@12.8.0)(drizzle-orm@0.45.2(@types/better-sqlite3@7.6.13)(better-sqlite3@12.8.0)(postgres@3.4.9)):
+  db0@0.3.4(@electric-sql/pglite@0.6.4)(better-sqlite3@12.8.0)(drizzle-orm@0.45.2(@electric-sql/pglite@0.6.4)(@types/better-sqlite3@7.6.13)(better-sqlite3@12.8.0)(postgres@3.4.9)):
     optionalDependencies:
+      '@electric-sql/pglite': 0.6.4
       better-sqlite3: 12.8.0
-      drizzle-orm: 0.45.2(@types/better-sqlite3@7.6.13)(better-sqlite3@12.8.0)(postgres@3.4.9)
+      drizzle-orm: 0.45.2(@electric-sql/pglite@0.6.4)(@types/better-sqlite3@7.6.13)(better-sqlite3@12.8.0)(postgres@3.4.9)
 
   debug@4.4.3:
     dependencies:
@@ -6355,8 +6364,9 @@ snapshots:
       esbuild: 0.25.12
       tsx: 4.21.0
 
-  drizzle-orm@0.45.2(@types/better-sqlite3@7.6.13)(better-sqlite3@12.8.0)(postgres@3.4.9):
+  drizzle-orm@0.45.2(@electric-sql/pglite@0.6.4)(@types/better-sqlite3@7.6.13)(better-sqlite3@12.8.0)(postgres@3.4.9):
     optionalDependencies:
+      '@electric-sql/pglite': 0.6.4
       '@types/better-sqlite3': 7.6.13
       better-sqlite3: 12.8.0
       postgres: 3.4.9
@@ -7338,11 +7348,11 @@ snapshots:
 
   nf3@0.3.16: {}
 
-  nitro@3.0.260415-beta(better-sqlite3@12.8.0)(drizzle-orm@0.45.2(@types/better-sqlite3@7.6.13)(better-sqlite3@12.8.0)(postgres@3.4.9))(jiti@2.6.1)(lru-cache@11.3.3)(rollup@4.60.1)(vite@7.3.2(@types/node@22.19.17)(jiti@2.6.1)(lightningcss@1.32.0)(terser@5.46.1)(tsx@4.21.0)):
+  nitro@3.0.260415-beta(@electric-sql/pglite@0.6.4)(better-sqlite3@12.8.0)(drizzle-orm@0.45.2(@electric-sql/pglite@0.6.4)(@types/better-sqlite3@7.6.13)(better-sqlite3@12.8.0)(postgres@3.4.9))(jiti@2.6.1)(lru-cache@11.3.3)(rollup@4.60.1)(vite@7.3.2(@types/node@22.19.17)(jiti@2.6.1)(lightningcss@1.32.0)(terser@5.46.1)(tsx@4.21.0)):
     dependencies:
       consola: 3.4.2
       crossws: 0.4.5(srvx@0.11.15)
-      db0: 0.3.4(better-sqlite3@12.8.0)(drizzle-orm@0.45.2(@types/better-sqlite3@7.6.13)(better-sqlite3@12.8.0)(postgres@3.4.9))
+      db0: 0.3.4(@electric-sql/pglite@0.6.4)(better-sqlite3@12.8.0)(drizzle-orm@0.45.2(@electric-sql/pglite@0.6.4)(@types/better-sqlite3@7.6.13)(better-sqlite3@12.8.0)(postgres@3.4.9))
       env-runner: 0.1.7
       h3: 2.0.1-rc.20(crossws@0.4.5(srvx@0.11.15))
       hookable: 6.1.1
@@ -7353,7 +7363,7 @@ snapshots:
       rolldown: 1.0.0-rc.16
       srvx: 0.11.15
       unenv: 2.0.0-rc.24
-      unstorage: 2.0.0-alpha.7(db0@0.3.4(better-sqlite3@12.8.0)(drizzle-orm@0.45.2(@types/better-sqlite3@7.6.13)(better-sqlite3@12.8.0)(postgres@3.4.9)))(lru-cache@11.3.3)(ofetch@2.0.0-alpha.3)
+      unstorage: 2.0.0-alpha.7(db0@0.3.4(@electric-sql/pglite@0.6.4)(better-sqlite3@12.8.0)(drizzle-orm@0.45.2(@electric-sql/pglite@0.6.4)(@types/better-sqlite3@7.6.13)(better-sqlite3@12.8.0)(postgres@3.4.9)))(lru-cache@11.3.3)(ofetch@2.0.0-alpha.3)
     optionalDependencies:
       jiti: 2.6.1
       rollup: 4.60.1
@@ -8005,9 +8015,9 @@ snapshots:
       picomatch: 4.0.4
       webpack-virtual-modules: 0.6.2
 
-  unstorage@2.0.0-alpha.7(db0@0.3.4(better-sqlite3@12.8.0)(drizzle-orm@0.45.2(@types/better-sqlite3@7.6.13)(better-sqlite3@12.8.0)(postgres@3.4.9)))(lru-cache@11.3.3)(ofetch@2.0.0-alpha.3):
+  unstorage@2.0.0-alpha.7(db0@0.3.4(@electric-sql/pglite@0.6.4)(better-sqlite3@12.8.0)(drizzle-orm@0.45.2(@electric-sql/pglite@0.6.4)(@types/better-sqlite3@7.6.13)(better-sqlite3@12.8.0)(postgres@3.4.9)))(lru-cache@11.3.3)(ofetch@2.0.0-alpha.3):
     optionalDependencies:
-      db0: 0.3.4(better-sqlite3@12.8.0)(drizzle-orm@0.45.2(@types/better-sqlite3@7.6.13)(better-sqlite3@12.8.0)(postgres@3.4.9))
+      db0: 0.3.4(@electric-sql/pglite@0.6.4)(better-sqlite3@12.8.0)(drizzle-orm@0.45.2(@electric-sql/pglite@0.6.4)(@types/better-sqlite3@7.6.13)(better-sqlite3@12.8.0)(postgres@3.4.9))
       lru-cache: 11.3.3
       ofetch: 2.0.0-alpha.3
 

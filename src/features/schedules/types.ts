@@ -18,6 +18,7 @@ export type Schedule = {
 
 export type ScheduleWithItem = Schedule & {
   itemTitle: string;
+  itemContent: string | null;
   itemType: string;
 };
 
@@ -60,6 +61,12 @@ export type UpdateScheduleInput = {
   reminderTime?: string;
   rrule?: string | null;
   cloneOnFire?: boolean;
+};
+
+export type UpdateReminderItemInput = {
+  itemId: string;
+  title?: string;
+  content?: string | null;
 };
 
 export type CreateEventWithScheduleInput = {

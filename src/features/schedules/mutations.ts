@@ -1,6 +1,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { schedulesQueryKeys, DEFAULT_USER_ID } from "./consts";
 import { eventsQueryKeys } from "../events/consts";
+import { notesQueryKeys } from "../notes/consts";
+import { tasksQueryKeys } from "../tasks/consts";
 import {
   createSchedule,
   updateSchedule,
@@ -9,11 +11,13 @@ import {
   dismissSchedule,
   fireSchedule,
   createEventWithSchedule,
+  updateReminderItem,
 } from "./server";
 import type {
   CreateScheduleInput,
   UpdateScheduleInput,
   CreateEventWithScheduleInput,
+  UpdateReminderItemInput,
   Schedule,
   ScheduleWithItem,
 } from "./types";
@@ -48,6 +52,21 @@ export function useUpdateSchedule() {
       queryClient.invalidateQueries({
         queryKey: schedulesQueryKeys.byId(variables.id),
       });
+    },
+  });
+}
+
+export function useUpdateReminderItem() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: UpdateReminderItemInput) =>
+      updateReminderItem({ data: { ...input, userId: DEFAULT_USER_ID } }),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: schedulesQueryKeys.all });
+      queryClient.invalidateQueries({ queryKey: eventsQueryKeys.all });
+      queryClient.invalidateQueries({ queryKey: notesQueryKeys.all });
+      queryClient.invalidateQueries({ queryKey: tasksQueryKeys.all });
     },
   });
 }

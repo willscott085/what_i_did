@@ -24,9 +24,11 @@ The app runs at `http://localhost:55001` by default.
 ```sh
 pnpm db:generate   # Generate Drizzle migrations
 pnpm db:migrate    # Run migrations
-pnpm db:seed       # Seed sample data
+pnpm db:seed       # Seed sample data (deletes all existing data)
 pnpm db:studio     # Open Drizzle Studio
 ```
+
+`db:seed` refuses to run unless the database name ends in `_test`. To seed your development database for the first time, run `ALLOW_DB_SEED=1 pnpm db:seed`. This deletes everything in it.
 
 ### Testing
 
@@ -34,6 +36,12 @@ pnpm db:studio     # Open Drizzle Studio
 pnpm test          # Unit tests (Vitest)
 pnpm test:e2e      # E2E tests (Playwright)
 pnpm test:e2e:ui   # Playwright UI mode
+```
+
+E2E tests re-seed the database in `DATABASE_URL`, so give them their own. Create it once (`CREATE DATABASE whatidid_test;`), stop any running dev server, then run:
+
+```sh
+DATABASE_URL=postgres://whatidid:whatidid@db:5432/whatidid_test pnpm test:e2e
 ```
 
 ### Build & Preview

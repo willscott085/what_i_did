@@ -81,6 +81,7 @@ export const fetchSchedules = createServerFn({ method: "GET" })
       .select({
         schedule: schedules,
         itemTitle: items.title,
+        itemContent: items.content,
         itemType: items.type,
       })
       .from(schedules)
@@ -97,6 +98,7 @@ export const fetchSchedules = createServerFn({ method: "GET" })
       (r): ScheduleWithItem => ({
         ...toSchedule(r.schedule),
         itemTitle: r.itemTitle,
+        itemContent: r.itemContent,
         itemType: r.itemType,
       }),
     );
@@ -116,6 +118,7 @@ export const fetchUpcomingSchedules = createServerFn({ method: "GET" })
       .select({
         schedule: schedules,
         itemTitle: items.title,
+        itemContent: items.content,
         itemType: items.type,
       })
       .from(schedules)
@@ -134,6 +137,7 @@ export const fetchUpcomingSchedules = createServerFn({ method: "GET" })
       (r): ScheduleWithItem => ({
         ...toSchedule(r.schedule),
         itemTitle: r.itemTitle,
+        itemContent: r.itemContent,
         itemType: r.itemType,
       }),
     );
@@ -264,6 +268,47 @@ export const updateSchedule = createServerFn({ method: "POST" })
       .returning();
 
     return result ? toSchedule(result) : null;
+  });
+
+export const updateReminderItem = createServerFn({ method: "POST" })
+  .inputValidator(
+    z.object({
+      itemId: z.string().min(1),
+      title: z.string().min(1).max(255).optional(),
+      // Limits depend on the item type, so the handler checks them.
+      content: z.string().or(z.null()).optional(),
+      userId: z.string().min(1),
+    }),
+  )
+  .handler(async ({ data }) => {
+    console.info(`Updating reminder item ${data.itemId}...`);
+    const { itemId, userId, ...updates } = data;
+    const owned = and(eq(items.id, itemId), eq(items.userId, userId));
+
+    const [item] = await db
+      .select({ type: items.type })
+      .from(items)
+      .where(owned);
+
+    if (!item) throw new Error("Item not found");
+
+    if (item.type === "note") {
+      if (updates.content === null || updates.content === "") {
+        throw new Error("Note content cannot be empty");
+      }
+    } else if (updates.content && updates.content.length > 1000) {
+      throw new Error("Description cannot be longer than 1000 characters");
+    }
+
+    const [result] = await db
+      .update(items)
+      .set({ ...updates, dateUpdated: new Date().toISOString() })
+      .where(owned)
+      .returning({ id: items.id });
+
+    if (!result) throw new Error("Item not found");
+
+    return result;
   });
 
 // ─── Delete ──────────────────────────────────────────────────────────
