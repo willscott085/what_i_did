@@ -12,9 +12,8 @@ import type * as Tasks from "./server";
 
 vi.mock("~/db", () => import("~/tests/server-harness"));
 
-const { fetchTasksForDate, fetchInboxTasks } = await loadServerFns<
-  typeof Tasks
->("~/features/tasks/server");
+const { fetchTasksForDate, fetchInboxTasks, fetchTaskWithRelations } =
+  await loadServerFns<typeof Tasks>("~/features/tasks/server");
 
 const STAMP = "2026-01-01T00:00:00.000Z";
 
@@ -163,4 +162,29 @@ describe("roll-forward", () => {
       stale: TODAY,
     });
   });
+});
+
+it("lists a task's subtasks in the order they were added", async () => {
+  await insertTask("parent", {});
+  for (const [id, dateCreated] of [
+    ["third", "2026-01-03T00:00:00.000Z"],
+    ["second-b", "2026-01-02T00:00:00.000Z"],
+    ["first", "2026-01-01T00:00:00.000Z"],
+    ["second-a", "2026-01-02T00:00:00.000Z"],
+  ]) {
+    await insertTask(id, { parentItemId: "parent", dateCreated });
+  }
+  // A rewritten row moves in the table, so scan order is not creation order.
+  await db.update(items).set({ title: "edited" }).where(eq(items.id, "first"));
+
+  const task = await fetchTaskWithRelations({
+    data: { taskId: "parent", userId: "1" },
+  });
+
+  expect(task!.subtasks.map((s) => s.id)).toEqual([
+    "first",
+    "second-a",
+    "second-b",
+    "third",
+  ]);
 });

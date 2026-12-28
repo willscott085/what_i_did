@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { PlusIcon, SearchIcon } from "lucide-react";
 import { useRef, useState } from "react";
+import { ListStatus } from "~/components/ListStatus";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { useCreateTag } from "~/features/tags/mutations";
@@ -19,7 +20,8 @@ export const Route = createFileRoute("/_app/tags")({
 });
 
 function Tags() {
-  const { data: tags = [] } = useQuery(fetchTagsQueryOptions());
+  const tagsQuery = useQuery(fetchTagsQueryOptions());
+  const tags = tagsQuery.data ?? [];
   const [search, setSearch] = useState("");
   const [adding, setAdding] = useState(false);
   const [newTagName, setNewTagName] = useState("");
@@ -92,7 +94,9 @@ function Tags() {
           />
         </div>
 
-        {filtered.length === 0 ? (
+        {!tagsQuery.data ? (
+          <ListStatus queries={[tagsQuery]} />
+        ) : filtered.length === 0 ? (
           <p className="text-muted-foreground mt-8 pl-8 text-sm">
             {search ? "No tags match your search." : "No tags yet."}
           </p>

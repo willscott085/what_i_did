@@ -47,6 +47,7 @@ export const useDeleteNote = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
+    meta: { hasOwnErrorToast: true },
     mutationFn: (noteId: string) =>
       deleteNote({ data: { noteId, userId: DEFAULT_USER_ID } }),
     onMutate: async (noteId) => {
@@ -91,6 +92,7 @@ export const useProcessNoteWithAI = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
+    meta: { errorMessage: "Could not generate a title for the note" },
     mutationFn: (noteId: string) =>
       processNoteWithAI({ data: { noteId, userId: DEFAULT_USER_ID } }),
     onSuccess: (_data, noteId) => {

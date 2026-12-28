@@ -10,7 +10,10 @@ import {
   useReorderTasks,
   useUpdateFullTask,
 } from "./mutations";
-import { fetchInboxTasksQueryOptions } from "./queries";
+import {
+  fetchBacklogTasksQueryOptions,
+  fetchSubtasksQueryOptions,
+} from "./queries";
 import { Task } from "./types";
 
 vi.mock("./server", () => ({
@@ -62,13 +65,13 @@ function wrapper({ children }: { children: ReactNode }) {
   return createElement(QueryClientProvider, { client: queryClient }, children);
 }
 
-function seedInbox(tasks: Task[]) {
-  queryClient.setQueryData(fetchInboxTasksQueryOptions().queryKey, tasks);
+function seedBacklog(tasks: Task[]) {
+  queryClient.setQueryData(fetchBacklogTasksQueryOptions().queryKey, tasks);
 }
 
-function getInbox(): Task[] | undefined {
+function getBacklog(): Task[] | undefined {
   return queryClient.getQueryData<Task[]>(
-    fetchInboxTasksQueryOptions().queryKey,
+    fetchBacklogTasksQueryOptions().queryKey,
   );
 }
 
@@ -83,9 +86,9 @@ beforeEach(() => {
 });
 
 describe("useCompleteTask", () => {
-  it("should optimistically mark task as completed in inbox cache", async () => {
+  it("should optimistically mark task as completed in backlog cache", async () => {
     const task = makeFakeTask();
-    seedInbox([task]);
+    seedBacklog([task]);
     mockedCompleteTask.mockResolvedValue(undefined as never);
 
     const { result } = renderHook(() => useCompleteTask(), { wrapper });
@@ -98,14 +101,14 @@ describe("useCompleteTask", () => {
     });
 
     await waitFor(() => {
-      const inbox = getInbox();
-      expect(inbox?.[0]?.dateCompleted).toBe("2026-04-18T12:00:00Z");
+      const backlog = getBacklog();
+      expect(backlog?.[0]?.dateCompleted).toBe("2026-04-18T12:00:00Z");
     });
   });
 
   it("should optimistically uncomplete a task", async () => {
     const task = makeFakeTask({ dateCompleted: "2026-04-18T12:00:00Z" });
-    seedInbox([task]);
+    seedBacklog([task]);
     mockedCompleteTask.mockResolvedValue(undefined as never);
 
     const { result } = renderHook(() => useCompleteTask(), { wrapper });
@@ -115,14 +118,14 @@ describe("useCompleteTask", () => {
     });
 
     await waitFor(() => {
-      const inbox = getInbox();
-      expect(inbox?.[0]?.dateCompleted).toBeNull();
+      const backlog = getBacklog();
+      expect(backlog?.[0]?.dateCompleted).toBeNull();
     });
   });
 
   it("should rollback on error", async () => {
     const task = makeFakeTask();
-    seedInbox([task]);
+    seedBacklog([task]);
     mockedCompleteTask.mockRejectedValue(new Error("Server error"));
 
     const { result } = renderHook(() => useCompleteTask(), { wrapper });
@@ -138,18 +141,38 @@ describe("useCompleteTask", () => {
       expect(result.current.isError).toBe(true);
     });
 
-    const inbox = getInbox();
-    expect(inbox?.[0]?.dateCompleted).toBeNull();
+    const backlog = getBacklog();
+    expect(backlog?.[0]?.dateCompleted).toBeNull();
+  });
+});
+
+describe("optimistic updates", () => {
+  it("should leave a query that has not loaded without data", async () => {
+    const { queryKey } = fetchSubtasksQueryOptions("tsk_1");
+    queryClient.getQueryCache().build(queryClient, { queryKey });
+    mockedCompleteTask.mockResolvedValue(undefined as never);
+
+    const { result } = renderHook(() => useCompleteTask(), { wrapper });
+
+    act(() => {
+      result.current.mutate({ taskId: "tsk_1", dateCompleted: null });
+    });
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+
+    expect(queryClient.getQueryData(queryKey)).toBeUndefined();
   });
 });
 
 describe("useDeleteTask", () => {
-  it("should optimistically remove task from inbox cache", async () => {
+  it("should optimistically remove task from backlog cache", async () => {
     const tasks = [
       makeFakeTask(),
       makeFakeTask({ id: "tsk_2", title: "Other task" }),
     ];
-    seedInbox(tasks);
+    seedBacklog(tasks);
     mockedDeleteTask.mockResolvedValue(undefined as never);
 
     const { result } = renderHook(() => useDeleteTask(), { wrapper });
@@ -159,9 +182,9 @@ describe("useDeleteTask", () => {
     });
 
     await waitFor(() => {
-      const inbox = getInbox();
-      expect(inbox).toHaveLength(1);
-      expect(inbox?.[0]?.id).toBe("tsk_2");
+      const backlog = getBacklog();
+      expect(backlog).toHaveLength(1);
+      expect(backlog?.[0]?.id).toBe("tsk_2");
     });
   });
 
@@ -169,7 +192,7 @@ describe("useDeleteTask", () => {
     const task = makeFakeTask();
     const byDateKey = ["tasks", "byDate", "2026-04-18"] as const;
     queryClient.setQueryData(byDateKey, [task]);
-    seedInbox([task]);
+    seedBacklog([task]);
     mockedDeleteTask.mockResolvedValue(undefined as never);
 
     const { result } = renderHook(() => useDeleteTask(), { wrapper });
@@ -184,11 +207,11 @@ describe("useDeleteTask", () => {
     });
   });
 
-  it("should rollback inbox and byDate caches on error", async () => {
+  it("should rollback backlog and byDate caches on error", async () => {
     const task = makeFakeTask();
     const byDateKey = ["tasks", "byDate", "2026-04-18"] as const;
     queryClient.setQueryData(byDateKey, [task]);
-    seedInbox([task]);
+    seedBacklog([task]);
     mockedDeleteTask.mockRejectedValue(new Error("Server error"));
 
     const { result } = renderHook(() => useDeleteTask(), { wrapper });
@@ -201,9 +224,9 @@ describe("useDeleteTask", () => {
       expect(result.current.isError).toBe(true);
     });
 
-    const inbox = getInbox();
-    expect(inbox).toHaveLength(1);
-    expect(inbox?.[0]?.id).toBe("tsk_1");
+    const backlog = getBacklog();
+    expect(backlog).toHaveLength(1);
+    expect(backlog?.[0]?.id).toBe("tsk_1");
 
     const byDate = queryClient.getQueryData<Task[]>(byDateKey);
     expect(byDate).toHaveLength(1);
@@ -211,13 +234,13 @@ describe("useDeleteTask", () => {
 });
 
 describe("useReorderTasks", () => {
-  it("should optimistically reorder tasks in inbox cache", async () => {
+  it("should optimistically reorder tasks in backlog cache", async () => {
     const tasks = [
       makeFakeTask({ id: "tsk_1", sortOrder: "a0" }),
       makeFakeTask({ id: "tsk_2", sortOrder: "a1" }),
       makeFakeTask({ id: "tsk_3", sortOrder: "a2" }),
     ];
-    seedInbox(tasks);
+    seedBacklog(tasks);
     mockedReorderTasks.mockResolvedValue(undefined as never);
 
     const { result } = renderHook(
@@ -230,10 +253,10 @@ describe("useReorderTasks", () => {
     });
 
     await waitFor(() => {
-      const inbox = getInbox();
-      expect(inbox?.map((t) => t.id)).toEqual(["tsk_3", "tsk_1", "tsk_2"]);
+      const backlog = getBacklog();
+      expect(backlog?.map((t) => t.id)).toEqual(["tsk_3", "tsk_1", "tsk_2"]);
       // sortOrder should be string fractional keys in correct order
-      const keys = inbox?.map((t) => t.sortOrder) ?? [];
+      const keys = backlog?.map((t) => t.sortOrder) ?? [];
       expect(keys[0] < keys[1]).toBe(true);
       expect(keys[1] < keys[2]).toBe(true);
     });
@@ -244,7 +267,7 @@ describe("useReorderTasks", () => {
       makeFakeTask({ id: "tsk_1", sortOrder: "a0" }),
       makeFakeTask({ id: "tsk_2", sortOrder: "a1" }),
     ];
-    seedInbox(tasks);
+    seedBacklog(tasks);
     mockedReorderTasks.mockRejectedValue(new Error("Server error"));
 
     const onError = vi.fn();
@@ -260,16 +283,16 @@ describe("useReorderTasks", () => {
       expect(result.current.isError).toBe(true);
     });
 
-    const inbox = getInbox();
-    expect(inbox?.map((t) => t.id)).toEqual(["tsk_1", "tsk_2"]);
+    const backlog = getBacklog();
+    expect(backlog?.map((t) => t.id)).toEqual(["tsk_1", "tsk_2"]);
     expect(onError).toHaveBeenCalled();
   });
 });
 
 describe("useUpdateFullTask", () => {
-  it("should optimistically update task fields in inbox cache", async () => {
+  it("should optimistically update task fields in backlog cache", async () => {
     const task = makeFakeTask();
-    seedInbox([task]);
+    seedBacklog([task]);
     mockedUpdateTask.mockResolvedValue(undefined as never);
 
     const { result } = renderHook(() => useUpdateFullTask(), { wrapper });
@@ -283,9 +306,9 @@ describe("useUpdateFullTask", () => {
     });
 
     await waitFor(() => {
-      const inbox = getInbox();
-      expect(inbox?.[0]?.title).toBe("Updated title");
-      expect(inbox?.[0]?.notes).toBe("Some notes");
+      const backlog = getBacklog();
+      expect(backlog?.[0]?.title).toBe("Updated title");
+      expect(backlog?.[0]?.notes).toBe("Some notes");
     });
   });
 
@@ -293,7 +316,7 @@ describe("useUpdateFullTask", () => {
     const task = makeFakeTask({
       tags: [{ id: "tag_1", name: "Important" }],
     });
-    seedInbox([task]);
+    seedBacklog([task]);
     mockedUpdateTask.mockResolvedValue(undefined as never);
 
     const { result } = renderHook(() => useUpdateFullTask(), { wrapper });
@@ -303,14 +326,14 @@ describe("useUpdateFullTask", () => {
     });
 
     await waitFor(() => {
-      const inbox = getInbox();
-      expect(inbox?.[0]?.tags).toEqual([{ id: "tag_1", name: "Important" }]);
+      const backlog = getBacklog();
+      expect(backlog?.[0]?.tags).toEqual([{ id: "tag_1", name: "Important" }]);
     });
   });
 
   it("should rollback on error", async () => {
     const task = makeFakeTask({ title: "Original" });
-    seedInbox([task]);
+    seedBacklog([task]);
     mockedUpdateTask.mockRejectedValue(new Error("Server error"));
 
     const { result } = renderHook(() => useUpdateFullTask(), { wrapper });
@@ -323,8 +346,8 @@ describe("useUpdateFullTask", () => {
       expect(result.current.isError).toBe(true);
     });
 
-    const inbox = getInbox();
-    expect(inbox?.[0]?.title).toBe("Original");
+    const backlog = getBacklog();
+    expect(backlog?.[0]?.title).toBe("Original");
   });
 });
 
@@ -388,7 +411,7 @@ describe("useMoveTaskToDate", () => {
     const targetKey = ["tasks", "byDate", "2026-05-12"] as const;
     queryClient.setQueryData(sourceKey, [task]);
     queryClient.setQueryData(targetKey, []);
-    seedInbox([task]);
+    seedBacklog([task]);
     mockedMoveTaskToDate.mockResolvedValue(undefined as never);
 
     const { result } = renderHook(() => useMoveTaskToDate(), { wrapper });
@@ -417,7 +440,7 @@ describe("useMoveTaskToDate", () => {
     const targetKey = ["tasks", "byDate", "2026-05-08"] as const;
     queryClient.setQueryData(sourceKey, [task]);
     queryClient.setQueryData(targetKey, []);
-    seedInbox([]);
+    seedBacklog([]);
     mockedMoveTaskToDate.mockResolvedValue(undefined as never);
 
     const { result } = renderHook(() => useMoveTaskToDate(), { wrapper });
@@ -448,7 +471,7 @@ describe("useMoveTaskToDate", () => {
     const targetKey = ["tasks", "byDate", "2026-05-20"] as const;
     queryClient.setQueryData(sourceKey, [task]);
     queryClient.setQueryData(targetKey, []);
-    seedInbox([]);
+    seedBacklog([]);
     mockedMoveTaskToDate.mockResolvedValue(undefined as never);
 
     const { result } = renderHook(() => useMoveTaskToDate(), { wrapper });
@@ -475,7 +498,7 @@ describe("useMoveTaskToDate", () => {
     const targetKey = ["tasks", "byDate", "2026-05-12"] as const;
     queryClient.setQueryData(sourceKey, [task]);
     queryClient.setQueryData(targetKey, []);
-    seedInbox([task]);
+    seedBacklog([task]);
     mockedMoveTaskToDate.mockRejectedValue(new Error("Server error"));
 
     const { result } = renderHook(() => useMoveTaskToDate(), { wrapper });

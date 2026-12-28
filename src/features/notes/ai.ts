@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import z from "zod";
 import { db } from "~/db";
 import { items, itemMetadata } from "~/db/schema";
@@ -25,47 +25,57 @@ export const processNoteWithAI = createServerFn({ method: "POST" })
 
     if (!note) return { updated: false };
 
-    try {
-      // Only generate title if none was provided and content is long enough
-      // Short one-liners don't need a summary title
-      const content = note.content ?? "";
-      const needsTitle =
-        (!note.title || note.title === "Untitled") && content.length > 80;
-      let title: string | undefined;
-      if (needsTitle) {
-        title = await provider.generateTitle(content);
-        console.info(`AI generated title for ${data.noteId}: "${title}"`);
-      }
+    const content = note.content ?? "";
+    const isThisNote = and(
+      eq(items.id, data.noteId),
+      eq(items.userId, data.userId),
+      eq(items.type, "note"),
+    );
 
-      // Always generate keywords
-      const keywords = await provider.generateKeywords(note.content ?? "");
-      const keywordsStr = keywords.join(", ");
+    // Only generate title if none was provided and content is long enough
+    // Short one-liners don't need a summary title
+    const saveTitle = async () => {
+      const untitled = !note.title || note.title === "Untitled";
+      if (!untitled || content.length <= 80) return;
+
+      const title = await provider.generateTitle(content);
+      // The user may have typed a title while this was being generated.
+      const [saved] = await db
+        .update(items)
+        .set({ title, dateUpdated: new Date().toISOString() })
+        .where(and(isThisNote, inArray(items.title, ["", "Untitled"])))
+        .returning({ title: items.title });
+      if (saved) console.info(`AI generated title for ${data.noteId}`);
+      return saved?.title;
+    };
+
+    // Always generate keywords
+    const saveKeywords = async () => {
+      const keywords = await provider.generateKeywords(content);
+      await db
+        .update(itemMetadata)
+        .set({ keywords: keywords.join(", ") })
+        .where(eq(itemMetadata.itemId, data.noteId));
       console.info(
         `AI generated ${keywords.length} keywords for ${data.noteId}`,
       );
+    };
 
-      // Update note title (if generated) and metadata keywords
-      if (title) {
-        await db
-          .update(items)
-          .set({ title, dateUpdated: new Date().toISOString() })
-          .where(
-            and(
-              eq(items.id, data.noteId),
-              eq(items.userId, data.userId),
-              eq(items.type, "note"),
-            ),
-          );
+    const [title, keywords] = await Promise.allSettled([
+      saveTitle(),
+      saveKeywords(),
+    ]);
+    for (const result of [title, keywords]) {
+      if (result.status === "rejected") {
+        console.error(
+          `AI processing failed for note ${data.noteId}:`,
+          result.reason,
+        );
       }
-
-      await db
-        .update(itemMetadata)
-        .set({ keywords: keywordsStr })
-        .where(eq(itemMetadata.itemId, data.noteId));
-
-      return { updated: true, title };
-    } catch (err) {
-      console.error(`AI processing failed for note ${data.noteId}:`, err);
-      return { updated: false };
     }
+
+    return {
+      updated: title.status === "fulfilled" || keywords.status === "fulfilled",
+      title: title.status === "fulfilled" ? title.value : undefined,
+    };
   });

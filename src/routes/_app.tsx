@@ -43,6 +43,7 @@ import {
   isPushSupported,
 } from "~/features/schedules/sw-registration";
 import type { ScheduleWithItem } from "~/features/schedules/types";
+import { tasksQueryKeys } from "~/features/tasks/consts";
 import { Task } from "~/features/tasks/types";
 import { writeTimeZoneCookie } from "~/utils/time-zone";
 
@@ -101,7 +102,11 @@ function AppLayout() {
       // Refresh only time-sensitive data. See `TIME_SENSITIVE_QUERY_KEYS`
       // for the registered list — add new feature keys there, not here.
       for (const key of TIME_SENSITIVE_QUERY_KEYS) {
-        queryClient.invalidateQueries({ queryKey: key });
+        // Both events below fire on resume: the second joins the first's fetch.
+        queryClient.invalidateQueries(
+          { queryKey: key },
+          { cancelRefetch: false },
+        );
       }
     }
 
@@ -118,6 +123,12 @@ function AppLayout() {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [dateParam, navigate, queryClient]);
+
+  // On a first visit, or after travelling, the server render did not know this
+  // zone, and tasks are only rolled forward when it does.
+  useEffect(() => {
+    queryClient.invalidateQueries({ queryKey: tasksQueryKeys.all });
+  }, [queryClient]);
 
   useEffect(() => {
     fillScheduleTimeZones({ data: { userId: DEFAULT_USER_ID } }).catch((err) =>
@@ -142,6 +153,7 @@ function AppLayout() {
   useEffect(() => {
     return initForegroundReminderListener(() => {
       queryClient.invalidateQueries({ queryKey: schedulesQueryKeys.all });
+      queryClient.invalidateQueries({ queryKey: tasksQueryKeys.all });
     });
   }, [queryClient]);
 

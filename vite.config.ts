@@ -7,7 +7,12 @@ import viteReact from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { nitro } from "nitro/vite";
 
+// One id per build, shared by every bundle it produces. The running client
+// compares it with `version.json` to notice a new deploy.
+const buildId = (process.env.BUILD_ID ||= String(Date.now()));
+
 export default defineConfig({
+  define: { __BUILD_ID__: JSON.stringify(buildId) },
   server: {
     port: 55001,
     host: true,
@@ -20,6 +25,17 @@ export default defineConfig({
     nitro(),
     viteReact(),
     tailwindcss(),
+    {
+      name: "version-json",
+      generateBundle() {
+        if (this.environment.name !== "client") return;
+        this.emitFile({
+          type: "asset",
+          fileName: "version.json",
+          source: JSON.stringify({ buildId }),
+        });
+      },
+    },
     // TanStack Start pre-bundles React, which gives tests a second copy of it.
     !!process.env.VITEST && {
       name: "vitest-no-prebundle",

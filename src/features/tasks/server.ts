@@ -392,7 +392,9 @@ export const fetchTaskWithRelations = createServerFn({ method: "GET" })
             tag: true,
           },
         },
-        subtasks: true,
+        subtasks: {
+          orderBy: (subtask) => [asc(subtask.dateCreated), asc(subtask.id)],
+        },
       },
     });
 

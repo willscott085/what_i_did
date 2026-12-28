@@ -221,7 +221,8 @@ export const ItemSchedulesSection = forwardRef<
               type="button"
               size="sm"
               disabled={isCreating || !reminderTime}
-              onClick={commitPending}
+              // A failure is reported globally and leaves the form open.
+              onClick={() => void commitPending().catch(() => {})}
             >
               Add reminder
             </Button>

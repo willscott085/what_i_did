@@ -5,6 +5,8 @@
 //   const server = await loadServerFns<typeof Server>("~/features/x/server");
 import type { AsyncLocalStorage } from "node:async_hooks";
 import { PGlite } from "@electric-sql/pglite";
+// Creates the request storage used below, for modules that do not load it.
+import "@tanstack/react-start/server";
 import { sql } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { drizzle } from "drizzle-orm/pglite";

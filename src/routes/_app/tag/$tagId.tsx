@@ -1,9 +1,10 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { PlusIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAppLayout } from "~/components/AppLayoutContext";
 import { DraggableList } from "~/components/DraggableTaskList";
+import { ListStatus } from "~/components/ListStatus";
 import { NoteItem } from "~/components/NoteItem";
 import { ReminderItem } from "~/components/ReminderItem";
 import { TaskItem } from "~/components/TaskItem";
@@ -21,11 +22,7 @@ import {
 import { schedulesQueryOptions } from "~/features/schedules/queries";
 import type { ScheduleWithItem } from "~/features/schedules/types";
 import { useDeleteTag, useUpdateTag } from "~/features/tags/mutations";
-import {
-  useDeleteTask,
-  useMoveTaskToDate,
-  useUpdateTaskMutationOptions,
-} from "~/features/tasks/mutations";
+import { useDeleteTask, useMoveTaskToDate } from "~/features/tasks/mutations";
 import { fetchTasksByTagQueryOptions } from "~/features/tasks/queries";
 import { Task } from "~/features/tasks/types";
 import { useNow } from "~/hooks/useNow";
@@ -61,12 +58,19 @@ function TagView() {
     handleOpenReminderDialog,
   } = useAppLayout();
 
-  const { data } = useQuery(fetchTasksByTagQueryOptions(tagId));
-  const { data: tagNotes = [] } = useQuery(fetchNotesByTagQueryOptions(tagId));
-  const { data: tagEvents = [] } = useQuery(
-    fetchEventsByTagQueryOptions(tagId),
+  const tasksQuery = useQuery(fetchTasksByTagQueryOptions(tagId));
+  const notesQuery = useQuery(fetchNotesByTagQueryOptions(tagId));
+  const eventsQuery = useQuery(fetchEventsByTagQueryOptions(tagId));
+  const schedulesQuery = useQuery(schedulesQueryOptions());
+  const queries = [tasksQuery, notesQuery, eventsQuery, schedulesQuery];
+  const loaded = queries.every((q) => q.data !== undefined);
+  const data = tasksQuery.data;
+  const tagNotes = notesQuery.data ?? [];
+  const tagEvents = useMemo(() => eventsQuery.data ?? [], [eventsQuery.data]);
+  const allSchedules = useMemo(
+    () => schedulesQuery.data ?? [],
+    [schedulesQuery.data],
   );
-  const { data: allSchedules = [] } = useQuery(schedulesQueryOptions());
   const tagName = data?.tag?.name ?? "Tag";
   const tagDescription = data?.tag?.description ?? null;
   const tasks = data?.tasks ?? [];
@@ -94,9 +98,6 @@ function TagView() {
 
   const now = useNow(30_000);
 
-  const { mutate: updateTask } = useMutation(
-    useUpdateTaskMutationOptions({ onError: () => {} }),
-  );
   const { mutate: deleteTaskMutation } = useDeleteTask();
   const { mutate: moveTaskToDate } = useMoveTaskToDate();
   const { mutate: updateTagMutation } = useUpdateTag();
@@ -109,7 +110,10 @@ function TagView() {
   const navigate = useNavigate();
 
   const hasNoAssociations =
-    tasks.length === 0 && tagNotes.length === 0 && eventReminders.length === 0;
+    loaded &&
+    tasks.length === 0 &&
+    tagNotes.length === 0 &&
+    eventReminders.length === 0;
 
   // ─── Inline title editing ─────────────────────────────────────────
   const [editingTitle, setEditingTitle] = useState(false);
@@ -295,6 +299,8 @@ function TagView() {
           )}
         </div>
 
+        {!loaded && <ListStatus queries={queries} />}
+
         <div className="mt-4">
           <DraggableList
             items={tasks}
@@ -305,7 +311,6 @@ function TagView() {
               <TaskItem
                 key={task.id}
                 task={task}
-                onUpdate={updateTask}
                 onEdit={handleEdit}
                 onDelete={handleDelete}
                 isDragging={isDragging}
@@ -317,7 +322,7 @@ function TagView() {
               />
             )}
           </DraggableList>
-          {tasks.length === 0 && (
+          {data && tasks.length === 0 && (
             <p className="text-muted-foreground py-8 pl-8 text-sm">
               No tasks with this tag.
             </p>

@@ -301,7 +301,12 @@ export const searchNotes = createServerFn({ method: "GET" })
     const tsQuery = sql`plainto_tsquery('english', ${data.query})`;
     const likePattern = `%${data.query}%`;
 
-    let query = db
+    const hasTags = (data.tagIds ?? []).map(
+      (tagId) =>
+        sql`EXISTS (SELECT 1 FROM item_tags WHERE item_tags.item_id = "items"."id" AND item_tags.tag_id = ${tagId})`,
+    );
+
+    return db
       .select({
         ...noteColumns,
         rank: sql<number>`GREATEST(
@@ -323,17 +328,9 @@ export const searchNotes = createServerFn({ method: "GET" })
             OR "items"."content" ILIKE ${likePattern}
             OR "items"."title" ILIKE ${likePattern}
           )`,
+          ...hasTags,
         ),
       )
-      .$dynamic();
-
-    if (data.tagIds && data.tagIds.length > 0) {
-      for (const tagId of data.tagIds) {
-        query = query.where(
-          sql`EXISTS (SELECT 1 FROM item_tags WHERE item_tags.item_id = "items"."id" AND item_tags.tag_id = ${tagId})`,
-        );
-      }
-    }
-
-    return query.orderBy(sql`rank DESC`, asc(items.id)).limit(50);
+      .orderBy(sql`rank DESC`, asc(items.id))
+      .limit(50);
   });

@@ -1,8 +1,9 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { PlusIcon } from "lucide-react";
 import { useMemo, useSyncExternalStore } from "react";
 import { useAppLayout } from "~/components/AppLayoutContext";
+import { ListStatus } from "~/components/ListStatus";
 import { SortableTaskList } from "~/components/SortableTaskList";
 import { TaskItem } from "~/components/TaskItem";
 import { Button } from "~/components/ui/button";
@@ -10,7 +11,6 @@ import {
   useDeleteTask,
   useMoveTaskToDate,
   useReorderTasks,
-  useUpdateTaskMutationOptions,
 } from "~/features/tasks/mutations";
 import { fetchBacklogTasksQueryOptions } from "~/features/tasks/queries";
 import { Task } from "~/features/tasks/types";
@@ -33,16 +33,14 @@ export const Route = createFileRoute("/_app/backlog")({
 function Backlog() {
   const { setDragOverDate, handleOpenDialog } = useAppLayout();
 
-  const { data: tasks = [] } = useQuery(fetchBacklogTasksQueryOptions());
+  const tasksQuery = useQuery(fetchBacklogTasksQueryOptions());
+  const tasks = tasksQuery.data ?? [];
   const { data: allSchedules = [] } = useQuery(schedulesQueryOptions());
   const itemsWithReminder = useMemo(
     () => new Set(allSchedules.map((s) => s.itemId)),
     [allSchedules],
   );
 
-  const { mutate: updateTask } = useMutation(
-    useUpdateTaskMutationOptions({ onError: () => {} }),
-  );
   const { mutate: moveTaskToDate } = useMoveTaskToDate();
 
   const hydrated = useSyncExternalStore(
@@ -51,7 +49,7 @@ function Backlog() {
     () => false,
   );
 
-  const { mutate: reorderTasks } = useReorderTasks({ onError: () => {} });
+  const { mutate: reorderTasks } = useReorderTasks();
   const { mutate: deleteTaskMutation } = useDeleteTask();
 
   function handleEdit(task: Task) {
@@ -80,6 +78,7 @@ function Backlog() {
             <PlusIcon className="size-5" />
           </Button>
         </header>
+        {!tasksQuery.data && <ListStatus queries={[tasksQuery]} />}
         <div>
           {hydrated ? (
             <SortableTaskList
@@ -92,7 +91,6 @@ function Backlog() {
                 <TaskItem
                   key={task.id}
                   task={task}
-                  onUpdate={updateTask}
                   onEdit={handleEdit}
                   onDelete={handleDelete}
                   isDragging={isDragging}
@@ -109,7 +107,6 @@ function Backlog() {
                 <TaskItem
                   key={task.id}
                   task={task}
-                  onUpdate={updateTask}
                   onEdit={handleEdit}
                   onDelete={handleDelete}
                   isDragging={false}

@@ -44,6 +44,7 @@ export function useUpdateSchedule() {
   const queryClient = useQueryClient();
 
   return useMutation({
+    meta: { hasOwnErrorToast: true }, // ReminderDialog
     mutationFn: (input: UpdateScheduleInput) =>
       updateSchedule({ data: { ...input, userId: DEFAULT_USER_ID } }),
     onSuccess: () => {
@@ -56,6 +57,7 @@ export function useUpdateReminderItem() {
   const queryClient = useQueryClient();
 
   return useMutation({
+    meta: { hasOwnErrorToast: true }, // ReminderDialog
     mutationFn: (input: UpdateReminderItemInput) =>
       updateReminderItem({ data: { ...input, userId: DEFAULT_USER_ID } }),
     onSettled: () => {
@@ -140,6 +142,7 @@ export function useCreateEventWithSchedule() {
   const queryClient = useQueryClient();
 
   return useMutation({
+    meta: { hasOwnErrorToast: true }, // ReminderDialog
     mutationFn: (input: CreateEventWithScheduleInput) =>
       createEventWithSchedule({
         data: { ...input, userId: DEFAULT_USER_ID },

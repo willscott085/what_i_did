@@ -24,7 +24,7 @@ applyTo: "src/components/**"
 ## Data
 
 - Consume data via `useQuery()` or `useSuspenseQuery()` — call server functions through hooks, not from components
-- `TaskItem` uses `@tanstack/react-form`; the dialogs use `useState`. Follow the component you are changing
+- The dialogs and `TaskItem` hold edits of saved data with `useDraft` (`src/hooks/useDraft.ts`): untouched fields follow newer data and only changed fields are sent. New-item forms use `useState`
 - Mutations via custom hooks that wrap `useMutation()`
 
 ## Accessibility

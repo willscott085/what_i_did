@@ -49,6 +49,7 @@ export const useUpdateTag = () => {
   const queryKey = fetchTagsQueryOptions().queryKey;
 
   return useMutation({
+    meta: { hasOwnErrorToast: true },
     mutationFn: (input: {
       id: string;
       name?: string;

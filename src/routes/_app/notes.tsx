@@ -1,9 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { PlusIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useAppLayout } from "~/components/AppLayoutContext";
 import { DraggableList } from "~/components/DraggableTaskList";
+import { ListStatus } from "~/components/ListStatus";
 import { NoteItem } from "~/components/NoteItem";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -44,15 +45,19 @@ function NotesView() {
 
   const isSearching = debouncedQuery.length > 0;
 
-  const { data: paginatedData } = useQuery({
+  const pageQuery = useQuery({
     ...fetchNotesQueryOptions(page),
     enabled: !isSearching,
+    placeholderData: keepPreviousData,
   });
 
-  const { data: searchResults } = useQuery({
+  const searchQueryResult = useQuery({
     ...searchNotesQueryOptions(debouncedQuery),
     enabled: isSearching,
   });
+  const paginatedData = pageQuery.data;
+  const searchResults = searchQueryResult.data;
+  const activeQuery = isSearching ? searchQueryResult : pageQuery;
 
   const notes: Note[] = isSearching
     ? ((searchResults as Note[]) ?? [])
@@ -111,7 +116,9 @@ function NotesView() {
 
         {/* Notes list */}
         <div className="mt-4">
-          {notes.length > 0 ? (
+          {!activeQuery.data ? (
+            <ListStatus queries={[activeQuery]} />
+          ) : notes.length > 0 ? (
             <DraggableList items={notes} onDropOnDate={handleDropOnDate}>
               {(note, isDragging, dragAttributes, dragListeners) => (
                 <NoteItem

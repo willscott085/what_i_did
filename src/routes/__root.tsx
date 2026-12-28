@@ -111,7 +111,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
 #app-loader .spinner{border-color:oklch(.3 .005 285.82);border-top-color:oklch(.65 .005 285.82)}
 }
 @keyframes spin{to{transform:rotate(360deg)}}
-body:has([data-hydrated]) #app-loader{display:none}
+body:not(:has([data-app-root]:not([data-hydrated]))) #app-loader{display:none}
 [data-app-root]{visibility:hidden}
 [data-app-root][data-hydrated]{visibility:visible}`,
           }}

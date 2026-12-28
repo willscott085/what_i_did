@@ -2,18 +2,11 @@ import { queryOptions } from "@tanstack/react-query";
 import { DEFAULT_USER_ID, tasksQueryKeys } from "./consts";
 import {
   fetchBacklogTasks,
-  fetchInboxTasks,
   fetchSubtasks,
   fetchTasksByTag,
   fetchTasksForDate,
   fetchTaskWithRelations,
 } from "./server";
-
-export const fetchInboxTasksQueryOptions = () =>
-  queryOptions({
-    queryKey: [...tasksQueryKeys.all, "inbox"],
-    queryFn: () => fetchInboxTasks({ data: { userId: DEFAULT_USER_ID } }),
-  });
 
 export const fetchTaskQueryOptions = (taskId: string) =>
   queryOptions({
