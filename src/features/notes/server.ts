@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
-import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
+import { generateKeyBetween } from "fractional-indexing";
 import z from "zod";
 import { db } from "~/db";
 import { items, itemTags, itemMetadata } from "~/db/schema";
@@ -285,32 +285,6 @@ export const deleteNote = createServerFn({ method: "POST" })
           eq(items.type, "note"),
         ),
       );
-  });
-
-// ─── Reorder ─────────────────────────────────────────────────────────
-
-export const reorderNotes = createServerFn({ method: "POST" })
-  .inputValidator(
-    z.object({
-      noteIds: z.array(z.string().min(1)).min(1),
-      userId: z.string().min(1),
-    }),
-  )
-  .handler(async ({ data }) => {
-    console.info(`Reordering ${data.noteIds.length} notes...`);
-
-    const newKeys = generateNKeysBetween(null, null, data.noteIds.length);
-
-    const valuesList = sql.join(
-      data.noteIds.map((id, i) => sql`(${id}, ${newKeys[i]})`),
-      sql`, `,
-    );
-
-    await db.execute(
-      sql`UPDATE items SET sort_order = v.sort_order
-          FROM (VALUES ${valuesList}) AS v(id, sort_order)
-          WHERE items.id = v.id AND items.user_id = ${data.userId} AND items.type = 'note'`,
-    );
   });
 
 // ─── Search ──────────────────────────────────────────────────────────

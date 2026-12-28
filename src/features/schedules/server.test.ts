@@ -7,8 +7,9 @@ import type * as Server from "./server";
 
 vi.mock("~/db", () => import("~/tests/server-harness"));
 
-const { updateReminderItem, fetchSchedules, fetchUpcomingSchedules } =
-  await loadServerFns<typeof Server>("~/features/schedules/server");
+const { updateReminderItem, fetchSchedules } = await loadServerFns<
+  typeof Server
+>("~/features/schedules/server");
 
 const STAMP = "2026-01-01T00:00:00.000Z";
 
@@ -178,14 +179,8 @@ describe("updateReminderItem", () => {
   );
 });
 
-describe("reminder lists", () => {
-  it.each([
-    ["fetchSchedules", () => fetchSchedules({ data: { userId: "1" } })],
-    [
-      "fetchUpcomingSchedules",
-      () => fetchUpcomingSchedules({ data: { userId: "1", limit: 20 } }),
-    ],
-  ])("%s returns the item description", async (_name, fetchList) => {
+describe("fetchSchedules", () => {
+  it("returns the item description", async () => {
     await insertItem("itm", "task");
     await db.insert(schedules).values({
       id: "sch",
@@ -196,8 +191,8 @@ describe("reminder lists", () => {
       dateUpdated: STAMP,
     });
 
-    await expect(fetchList()).resolves.toMatchObject([
-      { id: "sch", itemContent: "Old content" },
-    ]);
+    await expect(
+      fetchSchedules({ data: { userId: "1" } }),
+    ).resolves.toMatchObject([{ id: "sch", itemContent: "Old content" }]);
   });
 });

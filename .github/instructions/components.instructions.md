@@ -13,23 +13,23 @@ applyTo: "src/components/**"
 
 ## Styling & Design Tokens
 
-- Tailwind CSS only — never use inline `style` prop
+- Tailwind CSS only — use the `style` prop just for values computed at runtime (drag transforms, tag colors)
 - Use `cn()` from `~/utils/utils` to merge conditional classes
-- Use `tailwind-variants` (`tv()`) for component variant definitions
-- Dark mode: use `dark:` prefix classes, theme uses OKLCH colors
+- Use `cva` (class-variance-authority) for component variant definitions
+- Dark mode follows `prefers-color-scheme`; semantic tokens switch automatically, theme uses OKLCH colors
 - Mobile-first: base styles for mobile, `sm:`, `md:`, `lg:` for larger screens
 - Always use semantic token classes (`bg-background`, `text-foreground`, `border-border`, etc.) — never hardcode color values like `bg-gray-50` or `text-gray-900`
 - Design tokens are defined in `src/styles/tokens/` (primitives → semantic → component layers)
 
 ## Data
 
-- Consume data via `useQuery()` or `useSuspenseQuery()` — never call server functions directly from components
-- Forms use `@tanstack/react-form` with `useForm()` hook
+- Consume data via `useQuery()` or `useSuspenseQuery()` — call server functions through hooks, not from components
+- `TaskItem` uses `@tanstack/react-form`; the dialogs use `useState`. Follow the component you are changing
 - Mutations via custom hooks that wrap `useMutation()`
 
 ## Accessibility
 
-- Use Radix UI primitives from `src/components/ui/` for interactive patterns (dialog, select, checkbox, etc.)
+- Use the primitives from `src/components/ui/` for interactive patterns (drawer, select, checkbox, etc.)
 - Ensure keyboard navigation works
 - Include `aria-label` on icon-only buttons
 

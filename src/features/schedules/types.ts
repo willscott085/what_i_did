@@ -22,22 +22,6 @@ export type ScheduleWithItem = Schedule & {
   itemType: string;
 };
 
-export type ScheduleHistory = {
-  id: string;
-  scheduleId: string;
-  /** ISO-8601 datetime string */
-  firedAt: string;
-  action: "task_created" | "dismissed";
-  createdItemId: string | null;
-};
-
-export type ScheduleHistoryEntry = ScheduleHistory & {
-  /** Title of the item the schedule is (or was) attached to. */
-  itemTitle: string | null;
-  /** Title of the cloned task item, if any. */
-  createdItemTitle: string | null;
-};
-
 export type Weekday = "MO" | "TU" | "WE" | "TH" | "FR" | "SA" | "SU";
 
 /** UI-friendly recurrence pattern for building RRULE strings */

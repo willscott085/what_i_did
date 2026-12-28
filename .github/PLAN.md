@@ -1186,14 +1186,15 @@ tasks ──── taskTags ──── tags ──── noteTags ────
 
 ### Environment Variables
 
-| Variable            | Scope  | Phase | Description                                                                          |
-| ------------------- | ------ | ----- | ------------------------------------------------------------------------------------ |
-| `DATABASE_URL`      | Server | 3     | PostgreSQL connection string (e.g., `postgres://whatidid:whatidid@db:5432/whatidid`) |
-| `AI_PROVIDER`       | Server | 7     | `xai` (default), `openai`, `ollama`, `anthropic`                                     |
-| `AI_API_KEY`        | Server | 7     | xAI API key for Grok (optional — AI degrades gracefully)                             |
-| `VAPID_PUBLIC_KEY`  | Both   | 9     | Web Push VAPID public key (server signs, client subscribes)                          |
-| `VAPID_PRIVATE_KEY` | Server | 9     | Web Push VAPID private key (server-only, never exposed to client)                    |
-| `VAPID_SUBJECT`     | Server | 9     | VAPID subject — `mailto:` email or URL identifying the app                           |
+| Variable                | Scope  | Phase | Description                                                                          |
+| ----------------------- | ------ | ----- | ------------------------------------------------------------------------------------ |
+| `DATABASE_URL`          | Server | 3     | PostgreSQL connection string (e.g., `postgres://whatidid:whatidid@db:5432/whatidid`) |
+| `AI_PROVIDER`           | Server | 7     | `xai` (default and only value)                                                       |
+| `AI_API_KEY`            | Server | 7     | xAI API key for Grok (optional — AI degrades gracefully)                             |
+| `VITE_VAPID_PUBLIC_KEY` | Client | 9     | Same public key, set at build time (client subscribes)                               |
+| `VAPID_PUBLIC_KEY`      | Server | 9     | Web Push VAPID public key (server signs)                                             |
+| `VAPID_PRIVATE_KEY`     | Server | 9     | Web Push VAPID private key (server-only, never exposed to client)                    |
+| `VAPID_SUBJECT`         | Server | 9     | VAPID subject — `mailto:` or `https:` URL identifying the app                        |
 
 ### New npm Packages by Phase
 

@@ -2,7 +2,6 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { items } from "~/db/schema";
-import type * as Items from "~/features/items/server";
 import {
   db,
   loadServerFns,
@@ -16,9 +15,6 @@ vi.mock("~/db", () => import("~/tests/server-harness"));
 const { fetchTasksForDate, fetchInboxTasks } = await loadServerFns<
   typeof Tasks
 >("~/features/tasks/server");
-const { fetchItemsForDate } = await loadServerFns<typeof Items>(
-  "~/features/items/server",
-);
 
 const STAMP = "2026-01-01T00:00:00.000Z";
 
@@ -36,11 +32,6 @@ async function insertTask(
     ...values,
   });
 }
-
-const dayQueries = [
-  (date: string) => fetchTasksForDate({ data: { date, userId: "1" } }),
-  (date: string) => fetchItemsForDate({ data: { date, userId: "1" } }),
-];
 
 beforeEach(resetDb);
 
@@ -76,13 +67,12 @@ describe("completion day", () => {
         .slice(0, 10),
     );
 
-    for (const query of dayQueries) {
-      const shownOn: string[] = [];
-      for (const date of around) {
-        if ((await query(date)).length) shownOn.push(date);
-      }
-      expect(shownOn).toEqual([expected]);
+    const shownOn: string[] = [];
+    for (const date of around) {
+      const shown = await fetchTasksForDate({ data: { date, userId: "1" } });
+      if (shown.length) shownOn.push(date);
     }
+    expect(shownOn).toEqual([expected]);
   });
 });
 
@@ -95,10 +85,6 @@ describe("roll-forward", () => {
     [
       "fetchTasksForDate",
       (date: string) => fetchTasksForDate({ data: { date, userId: "1" } }),
-    ],
-    [
-      "fetchItemsForDate",
-      (date: string) => fetchItemsForDate({ data: { date, userId: "1" } }),
     ],
     [
       "fetchInboxTasks",

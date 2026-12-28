@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import {
   buildRRule,
   getNextOccurrence,
-  getOccurrences,
   describeRRule,
 } from "./recurrence";
 
@@ -111,41 +110,6 @@ describe("getNextOccurrence across DST", () => {
     expect(next(anchor, "2026-11-01T06:10:00.000Z")).toBe(
       "2026-11-02T06:30:00.000Z",
     );
-  });
-});
-
-describe("getOccurrences", () => {
-  it("returns occurrences within a date range", () => {
-    const rrule = buildRRule({ freq: "daily", interval: 1 });
-    const now = new Date();
-    const from = now;
-    const to = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
-    const occurrences = getOccurrences(rrule, from, to);
-    expect(occurrences.length).toBeGreaterThanOrEqual(7);
-  });
-
-  it("returns empty array for range with no occurrences", () => {
-    const rrule = buildRRule({
-      freq: "yearly",
-      interval: 1,
-      count: 1,
-    });
-    const from = new Date("2099-06-01T00:00:00Z");
-    const to = new Date("2099-06-30T23:59:59Z");
-    const occurrences = getOccurrences(rrule, from, to);
-    expect(occurrences).toHaveLength(0);
-  });
-
-  it("respects interval spacing", () => {
-    const rrule = buildRRule({ freq: "daily", interval: 3 });
-    const from = new Date("2025-01-01T00:00:00Z");
-    const to = new Date("2025-01-10T23:59:59Z");
-    const occurrences = getOccurrences(rrule, from, to);
-    if (occurrences.length >= 2) {
-      const diff = occurrences[1].getTime() - occurrences[0].getTime();
-      const threeDays = 3 * 24 * 60 * 60 * 1000;
-      expect(diff).toBe(threeDays);
-    }
   });
 });
 

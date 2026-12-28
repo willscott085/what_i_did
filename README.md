@@ -1,6 +1,6 @@
 # whatIdid
 
-A personal task tracker, notes system, and reminder app with AI-powered features. Built as a **Progressive Web App (PWA)** — installable on mobile and desktop with offline support and automatic updates.
+A personal task tracker, notes system, and reminder app with AI-powered features. Built as a **Progressive Web App (PWA)**, installable on mobile and desktop. It needs a network connection.
 
 ## Tech Stack
 
@@ -14,6 +14,7 @@ A personal task tracker, notes system, and reminder app with AI-powered features
 
 ```sh
 pnpm install
+pnpm db:migrate   # needs DATABASE_URL in your shell
 pnpm dev
 ```
 
@@ -33,7 +34,7 @@ pnpm db:studio     # Open Drizzle Studio
 ### Testing
 
 ```sh
-pnpm test          # Unit tests (Vitest)
+pnpm test          # Unit tests (Vitest; SQL tests use PGlite, no Postgres needed)
 pnpm test:e2e      # E2E tests (Playwright)
 pnpm test:e2e:ui   # Playwright UI mode
 ```
@@ -47,8 +48,8 @@ DATABASE_URL=postgres://whatidid:whatidid@db:5432/whatidid_test pnpm test:e2e
 ### Build & Preview
 
 ```sh
-pnpm build         # Production build (includes PWA service worker generation)
-pnpm start         # Start production server
+pnpm build         # Production build and type check
+pnpm start         # Start the built server (no migrations; the Docker image runs boot.mjs)
 ```
 
 The app ships a hand-rolled service worker at `public/sw.js` (copied to the Nitro output directory during build). It handles `push`, `notificationclick`, and skip-waiting for reload prompts. It does not precache assets.
@@ -60,19 +61,18 @@ Reminder notifications are delivered at least once: failed sends are retried up 
 The app is a fully installable Progressive Web App:
 
 - **Installable** — "Add to Home Screen" on mobile, install button on desktop browsers
-- **Auto-updates** — when a new version is deployed, users see a reload prompt
 - **Standalone mode** — runs without browser chrome when installed (`display: standalone`)
 
 ### PWA Configuration
 
 - **Service worker:** Hand-rolled `public/sw.js` — handles `push` / `notificationclick` events and SKIP_WAITING messages
 - **Manifest:** `public/site.webmanifest`
-- **Update strategy:** reload prompt when a new SW takes control (user chooses when to reload)
+- **Updates:** a new service worker takes over as soon as it installs
 - **Icons:** 192x192 and 512x512 PNG icons in `public/`, plus maskable variant
 
 ### Testing the PWA locally
 
-The service worker is **not registered in dev mode**. To test PWA behavior:
+To test PWA behavior against a production build:
 
 ```sh
 pnpm build && pnpm start
@@ -97,13 +97,15 @@ The `/reminders` page surfaces a permission banner that walks users through gran
 
 ## Production Deployment
 
-> **The app has no login.** Anyone who can reach it can read, change and delete all data. Run it only on a private network (for example a VPN) or behind a proxy that authenticates every request. Never expose it directly to the internet.
+> **The app has no login.** Anyone who can reach it can read, change and delete all data. Run it only on a private network (for example a VPN) or behind a proxy that authenticates every request (production uses Cloudflare Access). Never expose it directly to the internet.
 
 The image is published to GHCR by `.github/workflows/deploy.yml` on every push to `main`. The runtime container expects:
 
 - `DATABASE_URL` — required. Migrations are applied automatically on container start by `boot.mjs` (idempotent — drizzle tracks applied migrations via the `__drizzle_migrations` table).
-- `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` — required for push notifications. The CI build fails loudly if `VAPID_PUBLIC_KEY` is missing because empty-string substitution would silently ship a broken client bundle.
+- `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` — required for push notifications. The image build takes the public key as `VITE_VAPID_PUBLIC_KEY` from the `VAPID_PUBLIC_KEY` repository variable, and the deploy workflow fails if that is empty.
 - `AI_API_KEY` (optional) — AI title/keyword generation degrades gracefully when absent.
+
+The container exits at start-up if a server variable is invalid.
 
 ### Back up before deploying
 
@@ -138,18 +140,32 @@ To restore (steps 2 and 3 can run in that same container, with their command in 
 
 ## Environment Variables
 
-Create a `.env.local` file in the project root:
+| Variable                | Used by         | Required | Description                                                             |
+| ----------------------- | --------------- | -------- | ----------------------------------------------------------------------- |
+| `DATABASE_URL`          | Server, scripts | Yes      | PostgreSQL connection string                                            |
+| `VITE_APP_NAME`         | Client build    | Yes      | App name; the client throws without it                                  |
+| `VITE_VAPID_PUBLIC_KEY` | Client build    | No       | Same value as `VAPID_PUBLIC_KEY`; the browser needs it to subscribe     |
+| `VAPID_PUBLIC_KEY`      | Server          | No       | Web Push public key                                                     |
+| `VAPID_PRIVATE_KEY`     | Server          | No       | Web Push private key (or Docker secret `vapid_private_key`)             |
+| `VAPID_SUBJECT`         | Server          | No       | `mailto:` or `https:` contact for the push service                      |
+| `AI_PROVIDER`           | Server          | No       | `xai` (default and only value)                                          |
+| `AI_API_KEY`            | Server          | No       | xAI API key (or Docker secret `ai_api_key`)                             |
+| `NODE_ENV`              | Server          | No       | `development`, `production` (default) or `test`                         |
+| `PORT`                  | Server          | No       | Port of the built server, default 3000                                  |
+| `ALLOW_DB_SEED`         | `db:seed`       | No       | `1` allows seeding a database whose name does not end in `_test`        |
 
-| Variable            | Scope  | Required | Description                                          |
-| ------------------- | ------ | -------- | ---------------------------------------------------- |
-| `DATABASE_URL`      | Server | Yes      | PostgreSQL connection string                         |
-| `AI_PROVIDER`       | Server | No       | `xai` (default), `openai`, `ollama`, `anthropic`     |
-| `AI_API_KEY`        | Server | No       | API key for the AI provider (AI degrades gracefully) |
-| `VAPID_PUBLIC_KEY`  | Both   | No       | Web Push VAPID public key (Phase 9)                  |
-| `VAPID_PRIVATE_KEY` | Server | No       | Web Push VAPID private key (Phase 9)                 |
-| `VAPID_SUBJECT`     | Server | No       | VAPID subject identifier (Phase 9)                   |
+An empty value counts as unset for the server variables. `VITE_*` values are fixed at build time.
 
-> Never commit secrets or API keys. Server-only vars are in `src/config/env.server.ts`, client vars in `src/config/env.client.ts`.
+Where local commands read them from (a variable already set in your shell always wins):
+
+| Command                                       | Env files read                  |
+| --------------------------------------------- | ------------------------------- |
+| `pnpm dev`, `pnpm build`, `pnpm test`         | `.env`, `.env.local`, per mode  |
+| `pnpm db:generate`, `pnpm db:studio`          | `.env`                          |
+| `pnpm start`                                  | `.env`                          |
+| `pnpm db:migrate`, `pnpm db:seed`, `boot.mjs` | none: export them in your shell |
+
+> Never commit secrets or API keys. `.env*` files are ignored by git and Docker, except `.env.example`.
 
 ## Project Structure
 
@@ -157,7 +173,7 @@ Create a `.env.local` file in the project root:
 src/
   features/{domain}/   # Feature modules (items, tasks, tags, notes, events, schedules, ai)
   components/          # Shared UI components
-  components/ui/       # Primitive UI components (button, dialog, input, etc.)
+  components/ui/       # Primitive UI components (button, drawer, input, etc.)
   routes/              # File-based routes (TanStack Router)
   db/                  # Database schema, client, seed data
   config/              # Environment configuration

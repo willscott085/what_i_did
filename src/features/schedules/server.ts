@@ -1,6 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { alias } from "drizzle-orm/pg-core";
-import { and, asc, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { generateKeyBetween } from "fractional-indexing";
 import { RRule } from "rrule";
 import z from "zod";
@@ -16,7 +15,7 @@ import { getRequestTimeZone } from "~/utils/request-time-zone";
 import { dateInZone, instantInZone } from "~/utils/time-zone";
 import { SNOOZE_DURATIONS, type SnoozeDuration } from "./consts";
 import { getNextOccurrence, reanchor } from "./recurrence";
-import type { Schedule, ScheduleHistoryEntry, ScheduleWithItem } from "./types";
+import type { Schedule, ScheduleWithItem } from "./types";
 
 // Boot the server-side scheduler once per Node process.
 // `import.meta.env.SSR` is statically `false` in client builds, so Vite
@@ -107,45 +106,6 @@ export const fetchSchedules = createServerFn({ method: "GET" })
     );
   });
 
-export const fetchUpcomingSchedules = createServerFn({ method: "GET" })
-  .inputValidator(
-    z.object({
-      userId: z.string().min(1),
-      limit: z.number().int().min(1).max(100).default(20),
-    }),
-  )
-  .handler(async ({ data }) => {
-    const now = new Date().toISOString();
-
-    const results = await db
-      .select({
-        schedule: schedules,
-        itemTitle: items.title,
-        itemContent: items.content,
-        itemType: items.type,
-      })
-      .from(schedules)
-      .innerJoin(items, eq(items.id, schedules.itemId))
-      .where(
-        and(
-          eq(items.userId, data.userId),
-          inArray(schedules.status, ["active", "snoozed"]),
-          gt(effectiveFireTime, now),
-        ),
-      )
-      .orderBy(asc(effectiveFireTime))
-      .limit(data.limit);
-
-    return results.map(
-      (r): ScheduleWithItem => ({
-        ...toSchedule(r.schedule),
-        itemTitle: r.itemTitle,
-        itemContent: r.itemContent,
-        itemType: r.itemType,
-      }),
-    );
-  });
-
 export const fetchSchedulesForItem = createServerFn({ method: "GET" })
   .inputValidator(
     z.object({
@@ -174,26 +134,6 @@ export const fetchSchedulesForItem = createServerFn({ method: "GET" })
       .orderBy(asc(effectiveFireTime));
 
     return results.map((r) => toSchedule(r.schedules));
-  });
-
-export const fetchSchedule = createServerFn({ method: "GET" })
-  .inputValidator(
-    z.object({
-      scheduleId: z.string().min(1),
-      userId: z.string().min(1),
-    }),
-  )
-  .handler(async ({ data }) => {
-    const [result] = await db
-      .select()
-      .from(schedules)
-      .innerJoin(items, eq(items.id, schedules.itemId))
-      .where(
-        and(eq(schedules.id, data.scheduleId), eq(items.userId, data.userId)),
-      );
-
-    if (!result) return null;
-    return toSchedule(result.schedules);
   });
 
 // ─── Create ──────────────────────────────────────────────────────────
@@ -545,23 +485,6 @@ export const dismissSchedule = createServerFn({ method: "POST" })
     return result ? toSchedule(result) : null;
   });
 
-// ─── Fire ────────────────────────────────────────────────────────────
-
-export const fireSchedule = createServerFn({ method: "POST" })
-  .inputValidator(
-    z.object({
-      scheduleId: z.string().min(1),
-      userId: z.string().min(1),
-    }),
-  )
-  .handler(async ({ data }) => {
-    // Dynamic import so tanstack-start can strip the impl (and its `db` use)
-    // from the client bundle. A static top-level import would defeat the
-    // tree-shaking that keeps `postgres` out of the browser build.
-    const { fireScheduleImpl } = await import("./fire-impl");
-    return fireScheduleImpl(data.scheduleId, data.userId);
-  });
-
 // ─── Convenience: Create Event + Schedule ────────────────────────────
 
 export const createEventWithSchedule = createServerFn({ method: "POST" })
@@ -648,55 +571,6 @@ export const createEventWithSchedule = createServerFn({ method: "POST" })
     });
 
     return result;
-  });
-
-// ─── Schedule History ────────────────────────────────────────────────
-
-export const fetchScheduleHistory = createServerFn({ method: "GET" })
-  .inputValidator(
-    z.object({
-      userId: z.string().min(1),
-      limit: z.number().int().min(1).max(100).default(50),
-      offset: z.number().int().min(0).default(0),
-    }),
-  )
-  .handler(async ({ data }) => {
-    const createdItems = alias(items, "created_items");
-
-    const results = await db
-      .select({
-        history: scheduleHistory,
-        itemTitle: items.title,
-        createdItemTitle: createdItems.title,
-      })
-      .from(scheduleHistory)
-      .innerJoin(schedules, eq(schedules.id, scheduleHistory.scheduleId))
-      .innerJoin(items, eq(items.id, schedules.itemId))
-      .leftJoin(
-        createdItems,
-        eq(createdItems.id, scheduleHistory.createdItemId),
-      )
-      .where(
-        and(
-          eq(items.userId, data.userId),
-          inArray(scheduleHistory.action, ["task_created", "dismissed"]),
-        ),
-      )
-      .orderBy(desc(scheduleHistory.firedAt))
-      .limit(data.limit)
-      .offset(data.offset);
-
-    return results.map(
-      (r): ScheduleHistoryEntry => ({
-        id: r.history.id,
-        scheduleId: r.history.scheduleId,
-        firedAt: r.history.firedAt,
-        action: r.history.action as ScheduleHistoryEntry["action"],
-        createdItemId: r.history.createdItemId,
-        itemTitle: r.itemTitle,
-        createdItemTitle: r.createdItemTitle,
-      }),
-    );
   });
 
 // ─── Push Subscriptions ──────────────────────────────────────────────

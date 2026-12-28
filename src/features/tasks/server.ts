@@ -48,17 +48,6 @@ function toTask(row: Record<string, unknown>): Task {
 
 // ─── List & Fetch ────────────────────────────────────────────────────
 
-export const fetchTasks = createServerFn({ method: "GET" })
-  .inputValidator(userIdInput)
-  .handler(async ({ data }) => {
-    const rows = await db
-      .select(itemColumns)
-      .from(items)
-      .where(and(eq(items.userId, data.userId), eq(items.type, "task")))
-      .orderBy(asc(items.sortOrder));
-    return rows.map(toTask);
-  });
-
 export const fetchInboxTasks = createServerFn({ method: "GET" })
   .inputValidator(userIdInput)
   .handler(async ({ data }) => {
@@ -83,23 +72,6 @@ export const fetchInboxTasks = createServerFn({ method: "GET" })
         asc(items.sortOrder),
         asc(items.dateCompleted),
       );
-    return rows.map(toTask);
-  });
-
-export const fetchCompletedTasks = createServerFn({ method: "GET" })
-  .inputValidator(userIdInput)
-  .handler(async ({ data }) => {
-    const rows = await db
-      .select(itemColumns)
-      .from(items)
-      .where(
-        and(
-          eq(items.userId, data.userId),
-          eq(items.type, "task"),
-          isNotNull(items.dateCompleted),
-        ),
-      )
-      .orderBy(asc(items.dateCompleted));
     return rows.map(toTask);
   });
 

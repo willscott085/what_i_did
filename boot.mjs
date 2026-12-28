@@ -2,6 +2,8 @@
  * Production entry point.
  *
  * Responsibilities, in order:
+ *   0. Validate the environment and exit if it is invalid. The server only
+ *      loads it lazily, where a failure leaves the app up with no scheduler.
  *   1. Apply any pending Drizzle migrations against DATABASE_URL (idempotent —
  *      drizzle tracks applied migrations in `__drizzle_migrations`). This used
  *      to be a separate one-off container; running it inline guarantees the
@@ -15,12 +17,11 @@
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
+import { parseServerEnv } from "./src/config/env.schema.mjs";
+
+const { DATABASE_URL: url } = parseServerEnv(process.env);
 
 async function runMigrations() {
-  const url = process.env.DATABASE_URL;
-  if (!url) {
-    throw new Error("[boot] DATABASE_URL is required to run migrations");
-  }
   const client = postgres(url, { max: 1 });
   try {
     const start = Date.now();

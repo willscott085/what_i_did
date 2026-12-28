@@ -11,19 +11,10 @@ import {
 import { dateInZone } from "~/utils/time-zone";
 import { getNextOccurrence } from "./recurrence";
 
-// Kept in its own module so `server.ts` can reach it via a dynamic import
-// from inside the `fireSchedule` handler. tanstack-start strips handler
-// bodies (and their imports) from the client bundle; a top-level re-export
-// from `server.ts` would keep this code — and therefore `db` / `postgres` —
-// in the browser build.
-
 /**
  * Fire a due schedule: clone the task, write history, queue the notification
  * and advance the schedule, all in one transaction. Returns `fired: false` if
  * the schedule is not due or another caller is firing it.
- *
- * Callable without a Start server-function request context. Used by both the
- * `fireSchedule` server fn (HTTP path) and the background scheduler.
  */
 export async function fireScheduleImpl(
   scheduleId: string,

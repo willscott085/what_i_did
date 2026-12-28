@@ -35,6 +35,6 @@ export const myFunction = createServerFn({ method: "GET" })
 - Use `GET` for reads, `POST` for writes
 - Query the database directly via Drizzle — never make HTTP calls
 - Return typed data, not raw responses
-- Include `userId` filtering where appropriate (hardcode '1' for now)
+- Scope reads and writes by `userId`; see "Auth" in `.github/copilot-instructions.md`
 - Create corresponding React Query options in `queries.ts`
 - Create corresponding mutation in `mutations.ts` if it's a write operation

@@ -95,12 +95,6 @@ export function reanchor(
   }
 }
 
-/** Get all occurrences within a date range (inclusive) */
-export function getOccurrences(rruleStr: string, from: Date, to: Date): Date[] {
-  const rule = RRule.fromString(rruleStr);
-  return rule.between(from, to, true);
-}
-
 /** Build an RRULE string from a UI-friendly pattern */
 export function buildRRule(pattern: RecurrencePattern): string {
   const options: ConstructorParameters<typeof RRule>[0] = {

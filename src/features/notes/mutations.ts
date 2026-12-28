@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { DEFAULT_USER_ID, notesQueryKeys } from "./consts";
-import { createNote, deleteNote, reorderNotes, updateNote } from "./server";
+import { createNote, deleteNote, updateNote } from "./server";
 import { processNoteWithAI } from "./ai";
 import { Note } from "./types";
 
@@ -82,18 +82,6 @@ export const useDeleteNote = () => {
       }
       toast.error("Failed to delete note");
     },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: notesQueryKeys.all });
-    },
-  });
-};
-
-export const useReorderNotes = () => {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: (noteIds: string[]) =>
-      reorderNotes({ data: { noteIds, userId: DEFAULT_USER_ID } }),
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: notesQueryKeys.all });
     },

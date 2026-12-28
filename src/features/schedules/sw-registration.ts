@@ -179,20 +179,6 @@ export async function ensurePushSubscription(): Promise<PushSubscription | null>
   return sub;
 }
 
-export async function removePushSubscription(): Promise<void> {
-  if (!isPushSupported()) return;
-  const registration = await getRegistrationWithTimeout();
-  const sub = await registration.pushManager.getSubscription();
-  if (!sub) return;
-  try {
-    await sub.unsubscribe();
-  } finally {
-    await unsubscribePush({
-      data: { endpoint: sub.endpoint, userId: DEFAULT_USER_ID },
-    });
-  }
-}
-
 /**
  * Wire the foreground message listener. When the SW receives a push while a
  * client is visible, it posts a `reminder` message instead of showing a

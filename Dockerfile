@@ -28,6 +28,7 @@ ENV NODE_ENV=production
 COPY --from=builder /app/.output ./.output
 # Production boot wrapper — eagerly starts the scheduler
 COPY --from=builder /app/boot.mjs ./
+COPY --from=builder /app/src/config/env.schema.mjs ./src/config/env.schema.mjs
 # Migration assets: SQL files + source runner
 COPY --from=builder /app/drizzle ./drizzle
 COPY --from=builder /app/src/db/migrate.ts ./src/db/migrate.ts

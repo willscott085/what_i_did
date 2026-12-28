@@ -9,7 +9,6 @@ import {
   deleteSchedule,
   snoozeSchedule,
   dismissSchedule,
-  fireSchedule,
   createEventWithSchedule,
   updateReminderItem,
 } from "./server";
@@ -47,11 +46,8 @@ export function useUpdateSchedule() {
   return useMutation({
     mutationFn: (input: UpdateScheduleInput) =>
       updateSchedule({ data: { ...input, userId: DEFAULT_USER_ID } }),
-    onSuccess: (_data, variables) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: schedulesQueryKeys.all });
-      queryClient.invalidateQueries({
-        queryKey: schedulesQueryKeys.byId(variables.id),
-      });
     },
   });
 }
@@ -120,12 +116,8 @@ export function useSnoozeSchedule() {
       snoozeSchedule({
         data: { ...input, userId: DEFAULT_USER_ID },
       }),
-    onSuccess: (_data, variables) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: schedulesQueryKeys.all });
-      queryClient.invalidateQueries({
-        queryKey: schedulesQueryKeys.byId(variables.scheduleId),
-      });
-      queryClient.invalidateQueries({ queryKey: schedulesQueryKeys.history });
     },
   });
 }
@@ -138,27 +130,8 @@ export function useDismissSchedule() {
       dismissSchedule({
         data: { scheduleId, userId: DEFAULT_USER_ID },
       }),
-    onSuccess: (_data, scheduleId) => {
-      queryClient.invalidateQueries({ queryKey: schedulesQueryKeys.all });
-      queryClient.invalidateQueries({
-        queryKey: schedulesQueryKeys.byId(scheduleId),
-      });
-      queryClient.invalidateQueries({ queryKey: schedulesQueryKeys.history });
-    },
-  });
-}
-
-export function useFireSchedule() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: (scheduleId: string) =>
-      fireSchedule({
-        data: { scheduleId, userId: DEFAULT_USER_ID },
-      }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: schedulesQueryKeys.all });
-      queryClient.invalidateQueries({ queryKey: schedulesQueryKeys.history });
     },
   });
 }

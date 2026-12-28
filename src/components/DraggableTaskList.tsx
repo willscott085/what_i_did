@@ -134,9 +134,6 @@ export function DraggableList<T extends { id: string }>({
   );
 }
 
-/** @deprecated Use DraggableList instead */
-export const DraggableTaskList = DraggableList;
-
 function DraggableItem({
   id,
   children,
