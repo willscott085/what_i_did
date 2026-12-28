@@ -18,6 +18,7 @@ export default defineConfig({
     },
     {
       name: "chromium",
+      testIgnore: /mobile\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
       dependencies: ["seed-chromium"],
     },
@@ -28,6 +29,7 @@ export default defineConfig({
     },
     {
       name: "webkit",
+      testIgnore: /mobile\.spec\.ts/,
       use: { ...devices["Desktop Safari"] },
       dependencies: ["seed-webkit"],
     },
