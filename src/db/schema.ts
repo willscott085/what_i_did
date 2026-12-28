@@ -5,6 +5,7 @@ import {
   primaryKey,
   customType,
   boolean,
+  integer,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
@@ -116,6 +117,33 @@ export const scheduleHistory = pgTable("schedule_history", {
     onDelete: "set null",
   }),
 });
+
+// --- Notification Deliveries (outbox: pending until sent_at or failed_at) ---
+
+export const notificationDeliveries = pgTable(
+  "notification_deliveries",
+  {
+    id: text("id").primaryKey(),
+    scheduleId: text("schedule_id")
+      .notNull()
+      .references(() => schedules.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull(),
+    title: text("title").notNull(),
+    occurrence: text("occurrence").notNull(), // the time the reminder was due
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: text("next_attempt_at").notNull(),
+    sentAt: text("sent_at"),
+    failedAt: text("failed_at"),
+    lastError: text("last_error"),
+    dateCreated: text("date_created").notNull(),
+  },
+  (t) => [
+    uniqueIndex("notification_deliveries_schedule_occurrence_unique").on(
+      t.scheduleId,
+      t.occurrence,
+    ),
+  ],
+);
 
 // --- Push Subscriptions ---
 

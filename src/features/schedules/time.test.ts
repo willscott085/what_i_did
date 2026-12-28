@@ -61,8 +61,10 @@ async function read(id = "sch") {
   return row;
 }
 
-const setNow = (now: string) =>
-  vi.useFakeTimers({ toFake: ["Date"], now: new Date(now) });
+const setNow = (now: string) => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(now));
+};
 
 beforeEach(async () => {
   await resetDb();
@@ -290,6 +292,45 @@ describe("snooze", () => {
 
     expect((await read()).snoozedUntil).toBe(expected);
   });
+
+  it("firing a snoozed reminder keeps the next occurrence", async () => {
+    const monday = "2026-03-02T14:00:00.000Z";
+    const tuesday = "2026-03-03T14:00:00.000Z";
+    await insertSchedule({ reminderTime: monday });
+
+    setNow(monday);
+    await fireScheduleImpl("sch", "1");
+    await snoozeSchedule({ data: { ...ids, duration: "5m" } });
+    setNow("2026-03-02T14:05:00.000Z");
+
+    expect(await fireScheduleImpl("sch", "1")).toMatchObject({ fired: true });
+    expect(await read()).toMatchObject({
+      reminderTime: tuesday,
+      snoozedUntil: null,
+      status: "active",
+    });
+
+    setNow(tuesday);
+    await fireScheduleImpl("sch", "1");
+    expect((await read()).reminderTime).toBe("2026-03-04T14:00:00.000Z");
+  });
+
+  it("a one-off snoozed before it is due fires only once", async () => {
+    const reminderTime = "2026-03-06T14:00:00.000Z";
+    await insertSchedule({
+      rrule: null,
+      reminderTime,
+      status: "snoozed",
+      snoozedUntil,
+    });
+
+    setNow(snoozedUntil);
+    expect(await fireScheduleImpl("sch", "1")).toMatchObject({ fired: true });
+    expect(await read()).toMatchObject({ status: "completed" });
+
+    setNow(reminderTime);
+    expect(await fireScheduleImpl("sch", "1")).toMatchObject({ fired: false });
+  });
 });
 
 it.each([
@@ -298,7 +339,11 @@ it.each([
 ])(
   "clone on fire dates the task in the schedule's zone (%s)",
   async (timeZone, date) => {
-    await insertSchedule({ timeZone, cloneOnFire: true });
+    await insertSchedule({
+      timeZone,
+      cloneOnFire: true,
+      reminderTime: "2026-01-01T23:00:00.000Z",
+    });
     setNow("2026-01-01T23:00:00.000Z");
 
     const { createdItemId } = await fireScheduleImpl("sch", "1");

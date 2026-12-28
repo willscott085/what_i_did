@@ -53,6 +53,8 @@ pnpm start         # Start production server
 
 The app ships a hand-rolled service worker at `public/sw.js` (copied to the Nitro output directory during build). It handles `push`, `notificationclick`, and skip-waiting for reload prompts. It does not precache assets.
 
+Reminder notifications are delivered at least once: failed sends are retried up to 5 times within a day, and a crash mid-send can produce a duplicate.
+
 ## PWA
 
 The app is a fully installable Progressive Web App:

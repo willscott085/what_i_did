@@ -1,8 +1,8 @@
 import { and, eq, inArray, isNotNull, lte, or, sql } from "drizzle-orm";
 import { db } from "~/db";
 import { items, schedules } from "~/db/schema";
+import { sendPendingDeliveries } from "./deliveries";
 import { fireScheduleImpl } from "./fire-impl";
-import { sendPushNotification } from "./push";
 
 const POLL_INTERVAL_MS = 30_000;
 const HEALTH_LOG_INTERVAL = 100; // Log health every N ticks (~50 min)
@@ -16,16 +16,13 @@ let tickCount = 0;
  * first invocation wires up the loop.
  *
  * On each tick, any active/snoozed schedule whose effective fire time has
- * elapsed is fired (task clone + history entry) and a push notification is
- * dispatched to the owning user. Missed schedules during downtime fire
+ * elapsed is fired (task clone + history entry + queued notification), then
+ * queued notifications are sent. Missed schedules during downtime fire
  * immediately on the next tick.
  *
  * Implementation note: we use a self-scheduling `setTimeout` loop rather
  * than `setInterval` to guarantee a tick cannot start while the previous
- * one is still running. FCM delivery + DB writes can easily exceed the
- * poll interval at scale, and overlapping ticks would let the same
- * schedule be fired twice (tick B's SELECT runs before tick A's UPDATE
- * transitions the row out of `active`/`snoozed`).
+ * one is still running.
  */
 export function startScheduler(): void {
   if (started) return;
@@ -65,59 +62,58 @@ async function loop(): Promise<void> {
   }, POLL_INTERVAL_MS);
 }
 
-async function runTick(): Promise<void> {
+export async function runTick(): Promise<void> {
   try {
-    const now = new Date().toISOString();
+    await fireDueSchedules();
+  } catch (err) {
+    console.error("[scheduler] Firing failed:", err);
+  }
+  try {
+    await sendPendingDeliveries();
+  } catch (err) {
+    console.error("[scheduler] Sending notifications failed:", err);
+  }
+}
 
-    const due = await db
-      .select({
-        id: schedules.id,
-        itemId: schedules.itemId,
-        status: schedules.status,
-        title: items.title,
-        userId: items.userId,
-      })
-      .from(schedules)
-      .innerJoin(items, eq(items.id, schedules.itemId))
-      .where(
-        and(
-          inArray(schedules.status, ["active", "snoozed"]),
-          or(
-            and(
-              eq(schedules.status, "active"),
-              lte(schedules.reminderTime, now),
-            ),
-            and(
-              eq(schedules.status, "snoozed"),
-              isNotNull(schedules.snoozedUntil),
-              lte(sql`${schedules.snoozedUntil}`, now),
-            ),
+async function fireDueSchedules(): Promise<void> {
+  const now = new Date().toISOString();
+
+  const due = await db
+    .select({
+      id: schedules.id,
+      itemId: schedules.itemId,
+      status: schedules.status,
+      title: items.title,
+      userId: items.userId,
+    })
+    .from(schedules)
+    .innerJoin(items, eq(items.id, schedules.itemId))
+    .where(
+      and(
+        inArray(schedules.status, ["active", "snoozed"]),
+        or(
+          and(eq(schedules.status, "active"), lte(schedules.reminderTime, now)),
+          and(
+            eq(schedules.status, "snoozed"),
+            isNotNull(schedules.snoozedUntil),
+            lte(sql`${schedules.snoozedUntil}`, now),
           ),
         ),
+      ),
+    );
+
+  if (due.length === 0) return;
+
+  console.info(`[scheduler] Firing ${due.length} due schedule(s)`);
+
+  for (const row of due) {
+    try {
+      const result = await fireScheduleImpl(row.id, row.userId);
+      console.info(
+        `[scheduler] Fired ${row.id} (${row.title}) fired=${result.fired}`,
       );
-
-    if (due.length === 0) return;
-
-    console.info(`[scheduler] Firing ${due.length} due schedule(s)`);
-
-    for (const row of due) {
-      try {
-        const result = await fireScheduleImpl(row.id, row.userId);
-        console.info(
-          `[scheduler] Fired ${row.id} (${row.title}) fired=${result.fired}`,
-        );
-        if (result.fired) {
-          await sendPushNotification(row.userId, {
-            title: "Reminder",
-            body: row.title,
-            url: "/reminders",
-          });
-        }
-      } catch (err) {
-        console.error(`[scheduler] Failed on schedule ${row.id}:`, err);
-      }
+    } catch (err) {
+      console.error(`[scheduler] Failed on schedule ${row.id}:`, err);
     }
-  } catch (err) {
-    console.error("[scheduler] Tick failed:", err);
   }
 }

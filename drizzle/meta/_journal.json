@@ -71,6 +71,13 @@
       "when": 1798486689428,
       "tag": "0009_schedule_anchor_and_time_zone",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798490070021,
+      "tag": "0010_notification_deliveries",
+      "breakpoints": true
     }
   ]
 }

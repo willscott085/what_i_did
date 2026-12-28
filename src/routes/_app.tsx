@@ -36,7 +36,12 @@ import {
   schedulesQueryKeys,
 } from "~/features/schedules/consts";
 import { fillScheduleTimeZones } from "~/features/schedules/server";
-import { initForegroundReminderListener } from "~/features/schedules/sw-registration";
+import {
+  ensurePushSubscription,
+  getNotificationPermission,
+  initForegroundReminderListener,
+  isPushSupported,
+} from "~/features/schedules/sw-registration";
 import type { ScheduleWithItem } from "~/features/schedules/types";
 import { Task } from "~/features/tasks/types";
 import { writeTimeZoneCookie } from "~/utils/time-zone";
@@ -117,6 +122,15 @@ function AppLayout() {
   useEffect(() => {
     fillScheduleTimeZones({ data: { userId: DEFAULT_USER_ID } }).catch((err) =>
       console.error("Failed to set reminder time zones:", err),
+    );
+  }, []);
+
+  // With permission granted, the push subscription can still be missing or
+  // stale (cleared storage, server DB wiped, VAPID key changed). Repair it.
+  useEffect(() => {
+    if (!isPushSupported() || getNotificationPermission() !== "granted") return;
+    ensurePushSubscription().catch((err) =>
+      console.warn("[push] background resubscribe failed:", err),
     );
   }, []);
 

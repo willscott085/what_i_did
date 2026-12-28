@@ -32,6 +32,7 @@ self.addEventListener("push", (event) => {
   const title = payload.title || "Reminder";
   const body = payload.body || "";
   const url = payload.url || "/reminders";
+  const tag = payload.tag || "whatidid-reminder";
 
   event.waitUntil(
     (async () => {
@@ -59,7 +60,9 @@ self.addEventListener("push", (event) => {
 
       await self.registration.showNotification(title, {
         body,
-        tag: "whatidid-reminder",
+        tag,
+        // Alert again when a later occurrence replaces an unread one.
+        renotify: true,
         data: { url },
         icon: "/android-chrome-192x192.png",
         badge: "/favicon-32x32.png",
