@@ -1,8 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import z from "zod";
 import { db } from "~/db";
 import { items, itemTags } from "~/db/schema";
+import { idString } from "~/utils/validation";
 import type { Event } from "./types";
 
 /** Map a relational query result to the Event shape */
@@ -31,8 +32,8 @@ function toEvent(
 export const fetchEventsByTag = createServerFn({ method: "GET" })
   .inputValidator(
     z.object({
-      userId: z.string().min(1),
-      tagId: z.string().min(1),
+      userId: idString,
+      tagId: idString,
     }),
   )
   .handler(async ({ data }) => {
@@ -57,7 +58,7 @@ export const fetchEventsByTag = createServerFn({ method: "GET" })
         items.id,
         matchingIds.map((r) => r.id),
       ),
-      orderBy: [desc(items.dateCreated)],
+      orderBy: [desc(items.dateCreated), asc(items.id)],
       with: { itemTags: { with: { tag: true } } },
     });
     return results.map(toEvent);

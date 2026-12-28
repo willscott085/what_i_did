@@ -5,10 +5,13 @@ import {
   primaryKey,
   customType,
   boolean,
+  check,
+  index,
   integer,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import { relations } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { relations, sql } from "drizzle-orm";
 
 // =====================
 // Custom Types
@@ -20,21 +23,42 @@ const bytea = customType<{ data: Buffer; driverData: Buffer }>({
   },
 });
 
+/** A `fractional-indexing` key. The library compares keys by byte. */
+const sortKey = customType<{ data: string }>({
+  dataType() {
+    return 'text COLLATE "C"';
+  },
+});
+
+// =====================
+// Checks
+// =====================
+
+const isDate = (column: AnyPgColumn) =>
+  sql`${column} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'`;
+
+const isDatetime = (column: AnyPgColumn) =>
+  sql`${column} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?Z$'`;
+
 // =====================
 // Table Declarations
 // =====================
 
 // --- Tags ---
 
-export const tags = pgTable("tags", {
-  id: text("id").primaryKey(),
-  name: text("name").notNull(),
-  description: text("description"),
-  color: text("color"),
-  userId: text("user_id").notNull(),
-  dateCreated: text("date_created").notNull(),
-  updatedAt: text("updated_at").notNull(),
-});
+export const tags = pgTable(
+  "tags",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    description: text("description"),
+    color: text("color"),
+    userId: text("user_id").notNull(),
+    dateCreated: text("date_created").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => [uniqueIndex("tags_user_name_unique").on(t.userId, t.name)],
+);
 
 // --- Items (unified: task | note | event) ---
 
@@ -48,7 +72,7 @@ export const items = pgTable(
     date: text("date"),
     dateCompleted: text("date_completed"),
     parentItemId: text("parent_item_id"),
-    sortOrder: text("sort_order").notNull().default("a0"),
+    sortOrder: sortKey("sort_order").notNull().default("a0"),
     userId: text("user_id").notNull(),
     dateCreated: text("date_created").notNull(),
     dateUpdated: text("date_updated").notNull(),
@@ -58,6 +82,16 @@ export const items = pgTable(
       columns: [table.parentItemId],
       foreignColumns: [table.id],
     }).onDelete("cascade"),
+    index("items_user_type_date_idx").on(table.userId, table.type, table.date),
+    index("items_user_type_updated_idx").on(
+      table.userId,
+      table.type,
+      table.dateUpdated,
+    ),
+    index("items_parent_idx").on(table.parentItemId),
+    check("items_type_check", sql`${table.type} IN ('task', 'note', 'event')`),
+    check("items_date_check", isDate(table.date)),
+    check("items_date_completed_check", isDatetime(table.dateCompleted)),
   ],
 );
 
@@ -73,7 +107,10 @@ export const itemTags = pgTable(
       .notNull()
       .references(() => tags.id, { onDelete: "cascade" }),
   },
-  (table) => [primaryKey({ columns: [table.itemId, table.tagId] })],
+  (table) => [
+    primaryKey({ columns: [table.itemId, table.tagId] }),
+    index("item_tags_tag_idx").on(table.tagId),
+  ],
 );
 
 // --- Item Metadata (one-to-one, AI-generated) ---
@@ -88,35 +125,60 @@ export const itemMetadata = pgTable("item_metadata", {
 
 // --- Schedules (reminders / recurrence, attached to any item) ---
 
-export const schedules = pgTable("schedules", {
-  id: text("id").primaryKey(),
-  itemId: text("item_id")
-    .notNull()
-    .references(() => items.id, { onDelete: "cascade" }),
-  reminderTime: text("reminder_time").notNull(),
-  anchorTime: text("anchor_time"), // start of the series; only user edits move it; null means reminderTime
-  timeZone: text("time_zone"), // IANA; null computes in UTC
-  rrule: text("rrule"),
-  snoozedUntil: text("snoozed_until"),
-  cloneOnFire: boolean("clone_on_fire").notNull().default(false),
-  status: text("status").notNull().default("active"), // 'active' | 'snoozed' | 'dismissed' | 'completed'
-  dateCreated: text("date_created").notNull(),
-  dateUpdated: text("date_updated").notNull(),
-});
+export const schedules = pgTable(
+  "schedules",
+  {
+    id: text("id").primaryKey(),
+    itemId: text("item_id")
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    reminderTime: text("reminder_time").notNull(),
+    anchorTime: text("anchor_time"), // start of the series; only user edits move it; null means reminderTime
+    timeZone: text("time_zone"), // IANA; null computes in UTC
+    rrule: text("rrule"),
+    snoozedUntil: text("snoozed_until"),
+    cloneOnFire: boolean("clone_on_fire").notNull().default(false),
+    status: text("status").notNull().default("active"), // 'active' | 'snoozed' | 'dismissed' | 'completed'
+    dateCreated: text("date_created").notNull(),
+    dateUpdated: text("date_updated").notNull(),
+  },
+  (table) => [
+    index("schedules_item_idx").on(table.itemId),
+    index("schedules_status_time_idx").on(table.status, table.reminderTime),
+    check(
+      "schedules_status_check",
+      sql`${table.status} IN ('active', 'snoozed', 'dismissed', 'completed')`,
+    ),
+    check("schedules_reminder_time_check", isDatetime(table.reminderTime)),
+    check("schedules_anchor_time_check", isDatetime(table.anchorTime)),
+    check("schedules_snoozed_until_check", isDatetime(table.snoozedUntil)),
+  ],
+);
 
 // --- Schedule History ---
 
-export const scheduleHistory = pgTable("schedule_history", {
-  id: text("id").primaryKey(),
-  scheduleId: text("schedule_id")
-    .notNull()
-    .references(() => schedules.id, { onDelete: "cascade" }),
-  firedAt: text("fired_at").notNull(),
-  action: text("action").notNull(), // 'task_created' | 'dismissed'
-  createdItemId: text("created_item_id").references(() => items.id, {
-    onDelete: "set null",
-  }),
-});
+export const scheduleHistory = pgTable(
+  "schedule_history",
+  {
+    id: text("id").primaryKey(),
+    scheduleId: text("schedule_id")
+      .notNull()
+      .references(() => schedules.id, { onDelete: "cascade" }),
+    firedAt: text("fired_at").notNull(),
+    action: text("action").notNull(), // 'task_created' | 'dismissed'
+    createdItemId: text("created_item_id").references(() => items.id, {
+      onDelete: "set null",
+    }),
+  },
+  (table) => [
+    index("schedule_history_schedule_idx").on(table.scheduleId),
+    index("schedule_history_created_item_idx").on(table.createdItemId),
+    check(
+      "schedule_history_action_check",
+      sql`${table.action} IN ('task_created', 'dismissed')`,
+    ),
+  ],
+);
 
 // --- Notification Deliveries (outbox: pending until sent_at or failed_at) ---
 
@@ -142,6 +204,9 @@ export const notificationDeliveries = pgTable(
       t.scheduleId,
       t.occurrence,
     ),
+    index("notification_deliveries_pending_idx")
+      .on(t.nextAttemptAt)
+      .where(sql`${t.sentAt} IS NULL AND ${t.failedAt} IS NULL`),
   ],
 );
 
@@ -226,81 +291,3 @@ export const scheduleHistoryRelations = relations(
     }),
   }),
 );
-
-// =====================
-// Legacy table exports (kept for migration reference, will be removed after migration)
-// =====================
-// These are exported so the migration script can reference them.
-// After running migration 0004, these table definitions and the actual
-// database tables no longer exist.
-
-/** @deprecated Use `items` table */
-export const tasks = pgTable(
-  "tasks",
-  {
-    id: text("id").primaryKey(),
-    title: text("title").notNull(),
-    notes: text("notes"),
-    dateCreated: text("date_created").notNull(),
-    dateCompleted: text("date_completed"),
-    startDate: text("start_date"),
-    userId: text("user_id").notNull(),
-    parentTaskId: text("parent_task_id"),
-    sortOrder: text("sort_order").notNull().default("a0"),
-  },
-  (table) => [
-    foreignKey({
-      columns: [table.parentTaskId],
-      foreignColumns: [table.id],
-    }),
-  ],
-);
-
-/** @deprecated Use `itemTags` table */
-export const taskTags = pgTable(
-  "task_tags",
-  {
-    taskId: text("task_id")
-      .notNull()
-      .references(() => tasks.id, { onDelete: "cascade" }),
-    tagId: text("tag_id")
-      .notNull()
-      .references(() => tags.id, { onDelete: "cascade" }),
-  },
-  (table) => [primaryKey({ columns: [table.taskId, table.tagId] })],
-);
-
-/** @deprecated Use `items` table */
-export const notes = pgTable("notes", {
-  id: text("id").primaryKey(),
-  content: text("content").notNull(),
-  title: text("title"),
-  date: text("date"),
-  sortOrder: text("sort_order").notNull().default("0"),
-  userId: text("user_id").notNull(),
-  dateCreated: text("date_created").notNull(),
-  dateUpdated: text("date_updated").notNull(),
-});
-
-/** @deprecated Use `itemTags` table */
-export const noteTags = pgTable(
-  "note_tags",
-  {
-    noteId: text("note_id")
-      .notNull()
-      .references(() => notes.id, { onDelete: "cascade" }),
-    tagId: text("tag_id")
-      .notNull()
-      .references(() => tags.id, { onDelete: "cascade" }),
-  },
-  (table) => [primaryKey({ columns: [table.noteId, table.tagId] })],
-);
-
-/** @deprecated Use `itemMetadata` table */
-export const noteMetadata = pgTable("note_metadata", {
-  noteId: text("note_id")
-    .primaryKey()
-    .references(() => notes.id, { onDelete: "cascade" }),
-  keywords: text("keywords"),
-  embedding: bytea("embedding"),
-});

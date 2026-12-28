@@ -4,11 +4,10 @@ import z from "zod";
 import { db } from "~/db";
 import { items, itemMetadata } from "~/db/schema";
 import { getAIProvider } from "~/features/ai/provider";
+import { idString } from "~/utils/validation";
 
 export const processNoteWithAI = createServerFn({ method: "POST" })
-  .inputValidator(
-    z.object({ noteId: z.string().min(1), userId: z.string().min(1) }),
-  )
+  .inputValidator(z.object({ noteId: idString, userId: idString }))
   .handler(async ({ data }) => {
     const provider = getAIProvider();
     if (!provider) {

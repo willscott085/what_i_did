@@ -34,6 +34,30 @@ export const itemColumns = {
   ),
 };
 
+// ─── Content length ──────────────────────────────────────────────────
+
+/**
+ * Enforce a length limit on an edit. Content already over the limit (a task
+ * cloned from a long note, say) can still be saved as long as it does not grow.
+ */
+export async function checkContentLength(
+  id: string,
+  userId: string,
+  content: string | null | undefined,
+  max: number,
+) {
+  if (!content || content.length <= max) return;
+
+  const [stored] = await db
+    .select({ content: items.content })
+    .from(items)
+    .where(and(eq(items.id, id), eq(items.userId, userId)));
+
+  if (content.length > (stored?.content?.length ?? 0)) {
+    throw new Error(`Content cannot be longer than ${max} characters`);
+  }
+}
+
 // ─── Completion day ──────────────────────────────────────────────────
 
 /**
@@ -67,7 +91,7 @@ export async function rollForwardStaleTasks(userId: string, todayStr: string) {
     .select({ id: items.id })
     .from(items)
     .where(isStale)
-    .orderBy(asc(items.sortOrder));
+    .orderBy(asc(items.sortOrder), asc(items.id));
 
   if (staleTasks.length === 0) return;
 

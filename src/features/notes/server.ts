@@ -4,7 +4,14 @@ import { generateKeyBetween } from "fractional-indexing";
 import z from "zod";
 import { db } from "~/db";
 import { items, itemTags, itemMetadata } from "~/db/schema";
+import { checkContentLength } from "~/features/items/server";
 import { TagSummary } from "~/features/items/types";
+import {
+  NOTE_CONTENT_MAX,
+  idString,
+  isoDate,
+  tagIdList,
+} from "~/utils/validation";
 
 const noteColumns = {
   id: items.id,
@@ -27,7 +34,7 @@ const noteColumns = {
 export const fetchNotes = createServerFn({ method: "GET" })
   .inputValidator(
     z.object({
-      userId: z.string().min(1),
+      userId: idString,
       page: z.number().int().min(1).default(1),
       limit: z.number().int().min(1).max(100).default(50),
     }),
@@ -46,7 +53,7 @@ export const fetchNotes = createServerFn({ method: "GET" })
       .select(noteColumns)
       .from(items)
       .where(and(eq(items.userId, data.userId), eq(items.type, "note")))
-      .orderBy(desc(items.dateUpdated))
+      .orderBy(desc(items.dateUpdated), asc(items.id))
       .limit(data.limit)
       .offset(offset);
 
@@ -61,8 +68,8 @@ export const fetchNotes = createServerFn({ method: "GET" })
 export const fetchNotesForDate = createServerFn({ method: "GET" })
   .inputValidator(
     z.object({
-      userId: z.string().min(1),
-      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      userId: idString,
+      date: isoDate,
     }),
   )
   .handler(async ({ data }) => {
@@ -76,14 +83,14 @@ export const fetchNotesForDate = createServerFn({ method: "GET" })
           eq(items.date, data.date),
         ),
       )
-      .orderBy(asc(items.sortOrder));
+      .orderBy(asc(items.sortOrder), asc(items.id));
   });
 
 export const fetchNotesByTag = createServerFn({ method: "GET" })
   .inputValidator(
     z.object({
-      userId: z.string().min(1),
-      tagId: z.string().min(1),
+      userId: idString,
+      tagId: idString,
     }),
   )
   .handler(async ({ data }) => {
@@ -98,14 +105,14 @@ export const fetchNotesByTag = createServerFn({ method: "GET" })
           eq(itemTags.tagId, data.tagId),
         ),
       )
-      .orderBy(desc(items.dateUpdated));
+      .orderBy(desc(items.dateUpdated), asc(items.id));
   });
 
 export const fetchNote = createServerFn({ method: "GET" })
   .inputValidator(
     z.object({
-      noteId: z.string().min(1),
-      userId: z.string().min(1),
+      noteId: idString,
+      userId: idString,
     }),
   )
   .handler(async ({ data }) => {
@@ -140,14 +147,11 @@ export const fetchNote = createServerFn({ method: "GET" })
 export const createNote = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      content: z.string().min(1),
+      content: z.string().min(1).max(NOTE_CONTENT_MAX),
       title: z.string().max(255).optional(),
-      date: z
-        .string()
-        .regex(/^\d{4}-\d{2}-\d{2}$/)
-        .optional(),
-      tagIds: z.array(z.string()).optional(),
-      userId: z.string().min(1),
+      date: isoDate.optional(),
+      tagIds: tagIdList.optional(),
+      userId: idString,
     }),
   )
   .handler(async ({ data }) => {
@@ -207,23 +211,19 @@ export const createNote = createServerFn({ method: "POST" })
 export const updateNote = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      id: z.string().min(1),
+      id: idString,
       content: z.string().min(1).optional(),
       title: z.string().max(255).or(z.null()).optional(),
-      date: z
-        .string()
-        .regex(/^\d{4}-\d{2}-\d{2}$/)
-        .or(z.null())
-        .optional(),
-      tagIds: z.array(z.string()).optional(),
-      sortOrder: z.string().optional(),
-      userId: z.string().min(1),
+      date: isoDate.or(z.null()).optional(),
+      tagIds: tagIdList.optional(),
+      userId: idString,
     }),
   )
   .handler(async ({ data }) => {
     console.info(`Updating note ${data.id}...`);
 
     const { id, userId, tagIds, ...updates } = data;
+    await checkContentLength(id, userId, updates.content, NOTE_CONTENT_MAX);
 
     // Ensure title is never null (items.title is NOT NULL)
     if (updates.title === null) {
@@ -269,8 +269,8 @@ export const updateNote = createServerFn({ method: "POST" })
 export const deleteNote = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      noteId: z.string().min(1),
-      userId: z.string().min(1),
+      noteId: idString,
+      userId: idString,
     }),
   )
   .handler(async ({ data }) => {
@@ -292,9 +292,9 @@ export const deleteNote = createServerFn({ method: "POST" })
 export const searchNotes = createServerFn({ method: "GET" })
   .inputValidator(
     z.object({
-      userId: z.string().min(1),
-      query: z.string().min(1),
-      tagIds: z.array(z.string()).optional(),
+      userId: idString,
+      query: z.string().min(1).max(1000),
+      tagIds: tagIdList.optional(),
     }),
   )
   .handler(async ({ data }) => {
@@ -335,5 +335,5 @@ export const searchNotes = createServerFn({ method: "GET" })
       }
     }
 
-    return query.orderBy(sql`rank DESC`).limit(50);
+    return query.orderBy(sql`rank DESC`, asc(items.id)).limit(50);
   });

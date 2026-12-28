@@ -65,7 +65,10 @@ export function SortableTaskList({
     () =>
       allTasks
         .filter((t) => !t.dateCompleted)
-        .sort((a, b) => a.sortOrder.localeCompare(b.sortOrder)),
+        // By byte, as the database does. Ties keep the server's order.
+        .sort((a, b) =>
+          a.sortOrder < b.sortOrder ? -1 : a.sortOrder > b.sortOrder ? 1 : 0,
+        ),
     [allTasks],
   );
   const completedTasks = useMemo(

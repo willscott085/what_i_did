@@ -78,6 +78,13 @@
       "when": 1798490070021,
       "tag": "0010_notification_deliveries",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798493863424,
+      "tag": "0011_indexes_checks_and_sort_keys",
+      "breakpoints": true
     }
   ]
 }

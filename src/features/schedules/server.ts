@@ -1,7 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { generateKeyBetween } from "fractional-indexing";
-import { RRule } from "rrule";
 import z from "zod";
 import { db } from "~/db";
 import {
@@ -11,11 +10,22 @@ import {
   schedules,
   scheduleHistory,
 } from "~/db/schema";
+import { checkContentLength } from "~/features/items/server";
 import { getRequestTimeZone } from "~/utils/request-time-zone";
 import { dateInZone, instantInZone } from "~/utils/time-zone";
+import {
+  TEXT_MAX,
+  NOTE_CONTENT_MAX,
+  idString,
+  isoDate,
+  isoDatetime,
+  tagIdList,
+  titleString,
+} from "~/utils/validation";
 import { SNOOZE_DURATIONS, type SnoozeDuration } from "./consts";
 import { getNextOccurrence, reanchor } from "./recurrence";
 import type { Schedule, ScheduleWithItem } from "./types";
+import { rruleString } from "./validation";
 
 // Boot the server-side scheduler once per Node process.
 // `import.meta.env.SSR` is statically `false` in client builds, so Vite
@@ -27,22 +37,6 @@ if (import.meta.env.SSR && process.env.NODE_ENV !== "test") {
     .then((m) => m.bootScheduler())
     .catch((err) => console.error("[scheduler] Boot failed:", err));
 }
-
-const isoDatetime = z.string().refine((v) => !isNaN(Date.parse(v)), {
-  message: "Must be a valid ISO-8601 datetime",
-});
-
-const rruleString = z.string().refine(
-  (v) => {
-    try {
-      RRule.fromString(v);
-      return true;
-    } catch {
-      return false;
-    }
-  },
-  { message: "Must be a valid RRULE string" },
-);
 
 // ─── Helpers ─────────────────────────────────────────────────────────
 
@@ -77,7 +71,7 @@ const effectiveFireTime = sql`COALESCE(${schedules.snoozedUntil}, ${schedules.re
 // ─── Fetch ───────────────────────────────────────────────────────────
 
 export const fetchSchedules = createServerFn({ method: "GET" })
-  .inputValidator(z.object({ userId: z.string().min(1) }))
+  .inputValidator(z.object({ userId: idString }))
   .handler(async ({ data }) => {
     const results = await db
       .select({
@@ -94,7 +88,7 @@ export const fetchSchedules = createServerFn({ method: "GET" })
           inArray(schedules.status, ["active", "snoozed"]),
         ),
       )
-      .orderBy(asc(effectiveFireTime));
+      .orderBy(asc(effectiveFireTime), asc(schedules.id));
 
     return results.map(
       (r): ScheduleWithItem => ({
@@ -109,8 +103,8 @@ export const fetchSchedules = createServerFn({ method: "GET" })
 export const fetchSchedulesForItem = createServerFn({ method: "GET" })
   .inputValidator(
     z.object({
-      itemId: z.string().min(1),
-      userId: z.string().min(1),
+      itemId: idString,
+      userId: idString,
     }),
   )
   .handler(async ({ data }) => {
@@ -131,7 +125,7 @@ export const fetchSchedulesForItem = createServerFn({ method: "GET" })
           inArray(schedules.status, ["active", "snoozed"]),
         ),
       )
-      .orderBy(asc(effectiveFireTime));
+      .orderBy(asc(effectiveFireTime), asc(schedules.id));
 
     return results.map((r) => toSchedule(r.schedules));
   });
@@ -141,11 +135,11 @@ export const fetchSchedulesForItem = createServerFn({ method: "GET" })
 export const createSchedule = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      itemId: z.string().min(1),
+      itemId: idString,
       reminderTime: isoDatetime,
       rrule: rruleString.optional(),
       cloneOnFire: z.boolean().optional(),
-      userId: z.string().min(1),
+      userId: idString,
     }),
   )
   .handler(async ({ data }) => {
@@ -186,11 +180,12 @@ export const createSchedule = createServerFn({ method: "POST" })
 export const updateSchedule = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      id: z.string().min(1),
+      id: idString,
       reminderTime: isoDatetime.optional(),
-      rrule: rruleString.or(z.null()).optional(),
+      // Checked in the handler, and only when it changes.
+      rrule: z.string().max(1000).or(z.null()).optional(),
       cloneOnFire: z.boolean().optional(),
-      userId: z.string().min(1),
+      userId: idString,
     }),
   )
   .handler(async ({ data }) => {
@@ -214,6 +209,7 @@ export const updateSchedule = createServerFn({ method: "POST" })
     const timeChanged = updates.reminderTime !== undefined;
     const ruleChanged =
       updates.rrule !== undefined && updates.rrule !== current.rrule;
+    if (ruleChanged) rruleString.nullable().parse(updates.rrule);
 
     // A new time restarts the series in the browser's zone. A new rule keeps
     // the series' time of day, so it also keeps the schedule's zone.
@@ -250,7 +246,7 @@ export const updateSchedule = createServerFn({ method: "POST" })
 
 /** Give schedules created before time zones were stored the browser's zone. */
 export const fillScheduleTimeZones = createServerFn({ method: "POST" })
-  .inputValidator(z.object({ userId: z.string().min(1) }))
+  .inputValidator(z.object({ userId: idString }))
   .handler(async ({ data }) => {
     const timeZone = getRequestTimeZone();
     if (!timeZone) return;
@@ -275,11 +271,11 @@ export const fillScheduleTimeZones = createServerFn({ method: "POST" })
 export const updateReminderItem = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      itemId: z.string().min(1),
-      title: z.string().min(1).max(255).optional(),
+      itemId: idString,
+      title: titleString.optional(),
       // Limits depend on the item type, so the handler checks them.
       content: z.string().or(z.null()).optional(),
-      userId: z.string().min(1),
+      userId: idString,
     }),
   )
   .handler(async ({ data }) => {
@@ -298,9 +294,13 @@ export const updateReminderItem = createServerFn({ method: "POST" })
       if (updates.content === null || updates.content === "") {
         throw new Error("Note content cannot be empty");
       }
-    } else if (updates.content && updates.content.length > 1000) {
-      throw new Error("Description cannot be longer than 1000 characters");
     }
+    await checkContentLength(
+      itemId,
+      userId,
+      updates.content,
+      item.type === "note" ? NOTE_CONTENT_MAX : TEXT_MAX,
+    );
 
     const [result] = await db
       .update(items)
@@ -318,8 +318,8 @@ export const updateReminderItem = createServerFn({ method: "POST" })
 export const deleteSchedule = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      scheduleId: z.string().min(1),
-      userId: z.string().min(1),
+      scheduleId: idString,
+      userId: idString,
     }),
   )
   .handler(async ({ data }) => {
@@ -344,9 +344,9 @@ export const deleteSchedule = createServerFn({ method: "POST" })
 export const snoozeSchedule = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      scheduleId: z.string().min(1),
+      scheduleId: idString,
       duration: z.enum(["5m", "15m", "1h", "tomorrow9am"]),
-      userId: z.string().min(1),
+      userId: idString,
     }),
   )
   .handler(async ({ data }) => {
@@ -392,8 +392,8 @@ export const snoozeSchedule = createServerFn({ method: "POST" })
 export const dismissSchedule = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      scheduleId: z.string().min(1),
-      userId: z.string().min(1),
+      scheduleId: idString,
+      userId: idString,
     }),
   )
   .handler(async ({ data }) => {
@@ -490,17 +490,14 @@ export const dismissSchedule = createServerFn({ method: "POST" })
 export const createEventWithSchedule = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      title: z.string().min(1).max(255),
-      content: z.string().max(1000).optional(),
-      date: z
-        .string()
-        .regex(/^\d{4}-\d{2}-\d{2}$/)
-        .optional(),
-      tagIds: z.array(z.string()).optional(),
+      title: titleString,
+      content: z.string().max(TEXT_MAX).optional(),
+      date: isoDate.optional(),
+      tagIds: tagIdList.optional(),
       reminderTime: isoDatetime,
       rrule: rruleString.optional(),
       cloneOnFire: z.boolean().optional(),
-      userId: z.string().min(1),
+      userId: idString,
     }),
   )
   .handler(async ({ data }) => {
@@ -578,10 +575,10 @@ export const createEventWithSchedule = createServerFn({ method: "POST" })
 export const subscribePush = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      endpoint: z.string().min(1),
-      p256dh: z.string().min(1),
-      auth: z.string().min(1),
-      userId: z.string().min(1),
+      endpoint: z.string().min(1).max(4096),
+      p256dh: z.string().min(1).max(255),
+      auth: z.string().min(1).max(255),
+      userId: idString,
     }),
   )
   .handler(async ({ data }) => {
@@ -617,8 +614,8 @@ export const subscribePush = createServerFn({ method: "POST" })
 export const unsubscribePush = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      endpoint: z.string().min(1),
-      userId: z.string().min(1),
+      endpoint: z.string().min(1).max(4096),
+      userId: idString,
     }),
   )
   .handler(async ({ data }) => {
