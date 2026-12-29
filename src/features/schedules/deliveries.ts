@@ -57,16 +57,19 @@ export async function sendPendingDeliveries(): Promise<void> {
     .limit(BATCH_SIZE);
 
   // In parallel, so stalled endpoints cost one timeout, not one each.
+  let failed = 0;
   await Promise.all(
     due.map((delivery) =>
-      deliver(delivery).catch((err) =>
+      deliver(delivery).catch((err) => {
+        failed++;
         console.error(
           `[scheduler] Failed on delivery ${delivery.id}:`,
           redactDbError(err),
-        ),
-      ),
+        );
+      }),
     ),
   );
+  if (failed) throw new Error(`${failed} of ${due.length} delivery(s) failed`);
 }
 
 async function deliver(delivery: Delivery): Promise<void> {

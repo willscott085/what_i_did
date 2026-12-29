@@ -137,15 +137,19 @@ async function fireDueSchedules(): Promise<void> {
 
   console.info(`[scheduler] Firing ${due.length} due schedule(s)`);
 
+  let failed = 0;
   for (const row of due) {
     try {
       const result = await fireScheduleImpl(row.id, row.userId);
       console.info(`[scheduler] Fired ${row.id} fired=${result.fired}`);
     } catch (err) {
+      failed++;
       console.error(
         `[scheduler] Failed on schedule ${row.id}:`,
         redactDbError(err),
       );
     }
   }
+  // Thrown after the loop, so one bad schedule does not hold up the rest.
+  if (failed) throw new Error(`${failed} of ${due.length} schedule(s) failed`);
 }

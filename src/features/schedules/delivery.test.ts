@@ -149,6 +149,42 @@ describe("firing", () => {
   });
 });
 
+describe("scheduler health", () => {
+  it.each([
+    ["a schedule cannot fire", "schedules", "OLD.id = 'bad'"],
+    [
+      "a delivery cannot be claimed",
+      "notification_deliveries",
+      "OLD.schedule_id = 'bad'",
+    ],
+  ])(
+    "fails the tick when %s, and still handles the rest",
+    async (_name, table, row) => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      await subscribe("one");
+      await insertSchedule("bad");
+      await insertSchedule("good");
+      await db.execute(sql`
+        CREATE FUNCTION fail_row() RETURNS trigger LANGUAGE plpgsql
+        AS 'BEGIN RAISE EXCEPTION ''crash''; END'
+      `);
+      await db.execute(
+        sql.raw(
+          `CREATE TRIGGER fail_row BEFORE UPDATE ON ${table} FOR EACH ROW WHEN (${row}) EXECUTE FUNCTION fail_row()`,
+        ),
+      );
+
+      try {
+        expect(await runTick()).toBe(false);
+        expect(sentPayloads().map((p) => p.tag)).toContain("reminder-good");
+      } finally {
+        await db.execute(sql`DROP FUNCTION fail_row CASCADE`);
+        vi.mocked(console.error).mockRestore();
+      }
+    },
+  );
+});
+
 describe("delivery", () => {
   it("retries after 1, 4, 16 and 64 minutes, then gives up", async () => {
     await subscribe("one");

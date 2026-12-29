@@ -43,9 +43,8 @@ test.describe("Mobile navigation", () => {
     const drawer = page.locator("[data-vaul-drawer]");
     await expect(drawer).toBeVisible();
 
-    // Click overlay to close
-    const overlay = page.locator("[data-vaul-overlay]");
-    await overlay.click({ position: { x: 10, y: 10 }, force: true });
+    // The panel covers the overlay on phones, so close it with its button
+    await drawer.getByRole("button", { name: "Close" }).click();
     await expect(drawer).not.toBeVisible();
   });
 

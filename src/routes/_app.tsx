@@ -418,8 +418,13 @@ function AppLayout() {
         <BottomNav />
 
         {/* Calendar drawer — mobile only */}
-        <Drawer open={calendarDrawerOpen} onOpenChange={setCalendarDrawerOpen}>
-          <DrawerContent showCloseButton={false}>
+        <Drawer
+          open={calendarDrawerOpen}
+          onOpenChange={setCalendarDrawerOpen}
+          direction="right"
+        >
+          {/* The panel covers the overlay on phones, so it needs the close button. */}
+          <DrawerContent className="pt-12">
             <DrawerTitle className="sr-only">Calendar</DrawerTitle>
             <MiniCalendar
               selectedDate={selectedDate}
