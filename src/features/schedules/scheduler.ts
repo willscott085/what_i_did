@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNotNull, lte, or, sql } from "drizzle-orm";
 import { db } from "~/db";
+import { redactDbError } from "~/db/errors";
 import { items, schedules } from "~/db/schema";
 import { sendPendingDeliveries } from "./deliveries";
 import { fireScheduleImpl } from "./fire-impl";
@@ -77,7 +78,7 @@ async function loop(): Promise<void> {
     }
   } catch (err) {
     // runTick already logs — belt-and-braces so a throw can't kill the loop
-    console.error("[scheduler] Unhandled tick error:", err);
+    console.error("[scheduler] Unhandled tick error:", redactDbError(err));
   }
   if (stopped) return;
   timer = setTimeout(() => {
@@ -92,13 +93,16 @@ export async function runTick(): Promise<boolean> {
     await fireDueSchedules();
   } catch (err) {
     succeeded = false;
-    console.error("[scheduler] Firing failed:", err);
+    console.error("[scheduler] Firing failed:", redactDbError(err));
   }
   try {
     await sendPendingDeliveries();
   } catch (err) {
     succeeded = false;
-    console.error("[scheduler] Sending notifications failed:", err);
+    console.error(
+      "[scheduler] Sending notifications failed:",
+      redactDbError(err),
+    );
   }
   return succeeded;
 }
@@ -111,7 +115,6 @@ async function fireDueSchedules(): Promise<void> {
       id: schedules.id,
       itemId: schedules.itemId,
       status: schedules.status,
-      title: items.title,
       userId: items.userId,
     })
     .from(schedules)
@@ -137,11 +140,12 @@ async function fireDueSchedules(): Promise<void> {
   for (const row of due) {
     try {
       const result = await fireScheduleImpl(row.id, row.userId);
-      console.info(
-        `[scheduler] Fired ${row.id} (${row.title}) fired=${result.fired}`,
-      );
+      console.info(`[scheduler] Fired ${row.id} fired=${result.fired}`);
     } catch (err) {
-      console.error(`[scheduler] Failed on schedule ${row.id}:`, err);
+      console.error(
+        `[scheduler] Failed on schedule ${row.id}:`,
+        redactDbError(err),
+      );
     }
   }
 }

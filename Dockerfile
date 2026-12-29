@@ -1,5 +1,5 @@
 # -------- Dependencies --------
-FROM node:22-alpine AS deps
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS deps
 RUN apk add --no-cache libc6-compat
 WORKDIR /app
 COPY package.json pnpm-lock.yaml ./
@@ -15,7 +15,7 @@ COPY . .
 RUN rm -rf .output .vinxi node_modules/.vite node_modules/.cache && pnpm build
 
 # -------- Production Runtime --------
-FROM node:22-alpine AS runtime
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS runtime
 WORKDIR /app
 
 # Security: non-root user

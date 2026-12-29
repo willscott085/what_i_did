@@ -1,5 +1,6 @@
 import { and, asc, eq, gte, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { db } from "~/db";
+import { redactDbError } from "~/db/errors";
 import { notificationDeliveries } from "~/db/schema";
 import { sendPushNotification } from "./push";
 
@@ -59,7 +60,10 @@ export async function sendPendingDeliveries(): Promise<void> {
   await Promise.all(
     due.map((delivery) =>
       deliver(delivery).catch((err) =>
-        console.error(`[scheduler] Failed on delivery ${delivery.id}:`, err),
+        console.error(
+          `[scheduler] Failed on delivery ${delivery.id}:`,
+          redactDbError(err),
+        ),
       ),
     ),
   );

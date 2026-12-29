@@ -21,6 +21,11 @@ async function send(path: string, init?: RequestInit) {
   const response = await server.fetch(
     new Request(`http://app.test${path}`, init),
   );
+  expect(response.headers.get("content-security-policy")).toBe(
+    "frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+  );
+  expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+  expect(response.headers.get("referrer-policy")).toBe("same-origin");
   return response.text();
 }
 
@@ -49,3 +54,18 @@ it("refuses a cross-origin write before checking the token", async () => {
   expect(body).toBe("Cross-origin request refused");
   expect(app).not.toHaveBeenCalled();
 });
+
+it.each(["GET", "HEAD", "POST"])(
+  "refuses a cross-origin %s of a server function",
+  async (method) => {
+    const response = await server.fetch(
+      new Request("http://app.test/_serverFn/abc", {
+        method,
+        headers: { "sec-fetch-site": "cross-site" },
+      }),
+    );
+
+    expect(response.status).toBe(403);
+    expect(await response.text()).toBe("Cross-origin request refused");
+  },
+);

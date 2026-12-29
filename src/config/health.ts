@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { db } from "~/db";
+import { redactDbError } from "~/db/errors";
 import { hasRecentTick } from "~/features/schedules/scheduler";
 
 const DB_TIMEOUT_MS = 3000;
@@ -31,7 +32,7 @@ async function databaseResponds(): Promise<boolean> {
   const query = db.execute(sql`SELECT 1`).then(
     () => true,
     (err) => {
-      console.error("[health] Database check failed:", err);
+      console.error("[health] Database check failed:", redactDbError(err));
       return false;
     },
   );

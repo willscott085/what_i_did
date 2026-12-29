@@ -1,6 +1,7 @@
 import webpush from "web-push";
 import { eq } from "drizzle-orm";
 import { db } from "~/db";
+import { redactDbError } from "~/db/errors";
 import { pushSubscriptions } from "~/db/schema";
 import { serverEnv } from "~/config/env.server";
 
@@ -13,8 +14,7 @@ export type PushPayload = {
 };
 
 export type PushResult =
-  | { ok: true }
-  | { ok: false; retry: boolean; error: string };
+  { ok: true } | { ok: false; retry: boolean; error: string };
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const TTL_SECONDS = 24 * 60 * 60;
@@ -67,7 +67,7 @@ export async function sendPushNotification(
   }
 
   console.info(
-    `[push] Sending "${payload.title}" to ${subs.length} subscription(s)`,
+    `[push] Sending ${payload.tag ?? "notification"} to ${subs.length} subscription(s)`,
   );
 
   const body = JSON.stringify(payload);
@@ -96,9 +96,14 @@ export async function sendPushNotification(
           await db
             .delete(pushSubscriptions)
             .where(eq(pushSubscriptions.endpoint, s.endpoint))
-            .catch((e) => console.error("Failed to prune subscription:", e));
+            .catch((e) =>
+              console.error("Failed to prune subscription:", redactDbError(e)),
+            );
         } else {
-          console.error("Push send error:", err);
+          console.error(
+            "Push send error:",
+            statusCode ?? (err instanceof Error ? err.message : "unknown"),
+          );
         }
         const message = err instanceof Error ? err.message : String(err);
         return {

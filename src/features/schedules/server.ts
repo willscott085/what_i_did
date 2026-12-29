@@ -492,7 +492,7 @@ export const createEventWithSchedule = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const scheduleId = `sch_${crypto.randomUUID()}`;
     const now = new Date().toISOString();
-    console.info(`Creating event+schedule "${data.title}" (${scheduleId})...`);
+    console.info(`Creating event+schedule ${scheduleId}...`);
 
     const result = await db.transaction(async (tx) => {
       const eventResult = await insertItem(tx, {

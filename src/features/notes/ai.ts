@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, eq, inArray } from "drizzle-orm";
 import z from "zod";
 import { db } from "~/db";
+import { redactDbError } from "~/db/errors";
 import { items, itemMetadata } from "~/db/schema";
 import { DEFAULT_USER_ID } from "~/db/user";
 import { getAIProvider } from "~/features/ai/provider";
@@ -70,7 +71,7 @@ export const processNoteWithAI = createServerFn({ method: "POST" })
       if (result.status === "rejected") {
         console.error(
           `AI processing failed for note ${data.noteId}:`,
-          result.reason,
+          redactDbError(result.reason),
         );
       }
     }

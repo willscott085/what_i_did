@@ -106,7 +106,7 @@ The image is published to GHCR by `.github/workflows/deploy.yml` on every push t
 - `DATABASE_URL` — required. Migrations are applied automatically on container start by `boot.mjs` (idempotent — drizzle tracks applied migrations via the `__drizzle_migrations` table).
 - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` — required for push notifications. The image build takes the public key as `VITE_VAPID_PUBLIC_KEY` from the `VAPID_PUBLIC_KEY` repository variable, and the deploy workflow fails if that is empty.
 - `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD` — see [Cloudflare Access](#cloudflare-access). Set both, or neither.
-- `AI_API_KEY` (optional) — AI title/keyword generation degrades gracefully when absent.
+- `AI_API_KEY` (optional) — turns on AI titles and keywords for notes. **It sends note text to xAI** (`api.x.ai`): each time you save a note without a title, up to the first 1,000 characters of its text go out to extract keywords, and again to write a title if the text is longer than 80 characters. Tasks and reminders are not sent. Without the key, nothing is sent and notes work as normal.
 
 The container exits at start-up if a server variable is invalid.
 
@@ -117,6 +117,8 @@ With both variables set, the server checks the `Cf-Access-Jwt-Assertion` token t
 - `CF_ACCESS_TEAM_DOMAIN` — the team domain, such as `team.cloudflareaccess.com` (a leading `https://`, trailing slashes and capitals are ignored)
 - `CF_ACCESS_AUD` — the 64-character Application Audience (AUD) tag of the Access application
 
+**The Access policy must allow only you**, for example an Allow policy that includes just your email address. The server accepts everyone the policy lets in, and they all see and edit the same data. Do not use a rule such as "Everyone" or a whole email domain.
+
 The server downloads the signing certificates from the team domain, so the container needs outbound HTTPS. It answers 403 to a missing or invalid token and 503 while it cannot load the certificates; the log gives the reason. If you are locked out by a wrong value, correct it or unset both variables, and recreate the container.
 
 Two things do not need a token at the container, though Cloudflare Access still protects them from outside:
@@ -126,7 +128,7 @@ Two things do not need a token at the container, though Cloudflare Access still 
 
 Push notifications arrive through the browser's push service, so they keep working when the Access session has expired. Opening one then leads to the sign-in page.
 
-The server also refuses state-changing requests that a browser sends from another site.
+The server also refuses state-changing requests and server function calls (`/_serverFn/`) that a browser sends from another site.
 
 ### Health and shutdown
 

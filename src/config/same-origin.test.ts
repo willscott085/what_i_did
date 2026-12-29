@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { isCrossOriginWrite } from "./same-origin";
+import { isRefusedCrossOrigin } from "./same-origin";
 
 type Case = [string, Record<string, string>, boolean];
 
@@ -40,7 +40,7 @@ it.each<Case>([
 ])("POST %s", (_name, headers, refused) => {
   const request = new Request("http://app.test/", { method: "POST", headers });
 
-  expect(isCrossOriginWrite(request)).toBe(refused);
+  expect(isRefusedCrossOrigin(request)).toBe(refused);
 });
 
 it.each([
@@ -56,5 +56,25 @@ it.each([
     headers: { "sec-fetch-site": "cross-site" },
   });
 
-  expect(isCrossOriginWrite(request)).toBe(refused);
+  expect(isRefusedCrossOrigin(request)).toBe(refused);
+});
+
+it.each([
+  ["/_serverFn/abc", "cross-site", true],
+  ["/_serverFn/abc", "same-site", true],
+  ["/_serverFn/abc", "same-origin", false],
+  ["/_serverFn/abc", "none", false],
+  ["/_serverFn/abc", undefined, false],
+  ["/%5FserverFn/abc", "cross-site", true],
+  ["/_server%46n/abc", "cross-site", true],
+  ["//_serverFn/abc", "cross-site", true],
+  ["/x%2F..%2F_serverFn/abc", "cross-site", true],
+  ["/tasks/%E0%A4%A", "cross-site", false],
+  ["/tasks?next=/_serverFn/abc", "cross-site", false],
+])("GET %s from %s refused: %s", (path, site, refused) => {
+  const request = new Request(`http://app.test${path}`, {
+    headers: site ? { "sec-fetch-site": site } : {},
+  });
+
+  expect(isRefusedCrossOrigin(request)).toBe(refused);
 });

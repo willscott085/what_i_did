@@ -6,6 +6,7 @@ import tsConfigPaths from "vite-tsconfig-paths";
 import viteReact from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { nitro } from "nitro/vite";
+import { SECURITY_HEADERS } from "./src/config/security-headers";
 
 // One id per build, shared by every bundle it produces. The running client
 // compares it with `version.json` to notice a new deploy.
@@ -23,7 +24,12 @@ export default defineConfig({
     }),
     tanstackStart(),
     // It would load and run the server entry during unit tests.
-    !process.env.VITEST && nitro({ plugins: ["./src/nitro-plugin.ts"] }),
+    !process.env.VITEST &&
+      nitro({
+        plugins: ["./src/nitro-plugin.ts"],
+        // For static files, which are served before `src/server.ts`.
+        routeRules: { "/**": { headers: SECURITY_HEADERS } },
+      }),
     viteReact(),
     tailwindcss(),
     {
@@ -57,5 +63,7 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: "./src/tests/setup.ts",
     exclude: [...configDefaults.exclude, "e2e/**"],
+    // Lets a test run the real request handler, which imports virtual modules.
+    server: { deps: { inline: [/@tanstack\/(react-start|start-)/] } },
   },
 });
