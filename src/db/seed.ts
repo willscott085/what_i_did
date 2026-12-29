@@ -12,6 +12,17 @@ if (!DATABASE_URL) {
 const client = postgres(DATABASE_URL);
 const db = drizzle(client, { schema });
 
+const [{ name: databaseName }] = await client<
+  { name: string }[]
+>`SELECT current_database() AS name`;
+
+if (!databaseName.endsWith("_test") && process.env.ALLOW_DB_SEED !== "1") {
+  await client.end();
+  throw new Error(
+    `Refusing to seed "${databaseName}": seeding deletes all data. Use a database ending in _test or set ALLOW_DB_SEED=1.`,
+  );
+}
+
 // Clear existing data
 await db.delete(schema.scheduleHistory);
 await db.delete(schema.schedules);
@@ -396,6 +407,7 @@ const sampleSchedules = [
     id: "sch_001",
     itemId: "evt_001",
     reminderTime: tomorrowStr,
+    anchorTime: tomorrowStr,
     rrule: null,
     snoozedUntil: null,
     cloneOnFire: false,
@@ -408,6 +420,7 @@ const sampleSchedules = [
     id: "sch_002",
     itemId: "evt_002",
     reminderTime: tomorrowStr,
+    anchorTime: tomorrowStr,
     rrule: "RRULE:FREQ=DAILY;INTERVAL=3",
     snoozedUntil: null,
     cloneOnFire: true,
@@ -420,6 +433,7 @@ const sampleSchedules = [
     id: "sch_003",
     itemId: "tsk_001",
     reminderTime: tomorrowStr,
+    anchorTime: tomorrowStr,
     rrule: null,
     snoozedUntil: null,
     cloneOnFire: false,

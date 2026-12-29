@@ -18,23 +18,8 @@ export type Schedule = {
 
 export type ScheduleWithItem = Schedule & {
   itemTitle: string;
+  itemContent: string | null;
   itemType: string;
-};
-
-export type ScheduleHistory = {
-  id: string;
-  scheduleId: string;
-  /** ISO-8601 datetime string */
-  firedAt: string;
-  action: "task_created" | "dismissed";
-  createdItemId: string | null;
-};
-
-export type ScheduleHistoryEntry = ScheduleHistory & {
-  /** Title of the item the schedule is (or was) attached to. */
-  itemTitle: string | null;
-  /** Title of the cloned task item, if any. */
-  createdItemTitle: string | null;
 };
 
 export type Weekday = "MO" | "TU" | "WE" | "TH" | "FR" | "SA" | "SU";
@@ -60,6 +45,12 @@ export type UpdateScheduleInput = {
   reminderTime?: string;
   rrule?: string | null;
   cloneOnFire?: boolean;
+};
+
+export type UpdateReminderItemInput = {
+  itemId: string;
+  title?: string;
+  content?: string | null;
 };
 
 export type CreateEventWithScheduleInput = {

@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { PlusIcon } from "lucide-react";
 import { isToday, isTomorrow, isThisWeek, isPast } from "date-fns";
 import { useAppLayout } from "~/components/AppLayoutContext";
+import { ListStatus } from "~/components/ListStatus";
 import { PushPermissionBanner } from "~/components/PushPermissionBanner";
 import { ReminderItem } from "~/components/ReminderItem";
 import { Button } from "~/components/ui/button";
@@ -79,7 +80,8 @@ const GROUP_ORDER: GroupKey[] = [
 function RemindersView() {
   const { handleOpenReminderDialog } = useAppLayout();
 
-  const { data: schedules = [] } = useQuery(schedulesQueryOptions());
+  const schedulesQuery = useQuery(schedulesQueryOptions());
+  const schedules = schedulesQuery.data ?? [];
   const { mutate: deleteSchedule } = useDeleteSchedule();
   const { mutate: snoozeSchedule } = useSnoozeSchedule();
   const { mutate: dismissSchedule } = useDismissSchedule();
@@ -125,7 +127,9 @@ function RemindersView() {
 
         <PushPermissionBanner />
 
-        {!hasAny && (
+        {!schedulesQuery.data && <ListStatus queries={[schedulesQuery]} />}
+
+        {schedulesQuery.data && !hasAny && (
           <div className="text-muted-foreground mt-12 text-center text-sm">
             <p>No reminders yet.</p>
             <p className="mt-1">Create one to get started.</p>

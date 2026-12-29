@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { toast } from "sonner";
 import {
   Drawer,
   DrawerContent,
@@ -16,9 +17,9 @@ import { RecurrencePicker } from "~/components/RecurrencePicker";
 import { DateTimePicker } from "~/components/DateTimePicker";
 import {
   useCreateEventWithSchedule,
+  useUpdateReminderItem,
   useUpdateSchedule,
 } from "~/features/schedules/mutations";
-import { useUpdateEvent } from "~/features/events/mutations";
 import type { ScheduleWithItem } from "~/features/schedules/types";
 
 interface ReminderDialogProps {
@@ -66,8 +67,8 @@ function ReminderDialogForm({
   // prefill the form. The reminders list query is invalidated after any
   // mutation, so this prop is fresh — no secondary fetch required.
   const [title, setTitle] = useState(reminder?.itemTitle ?? "");
-  const [content, setContent] = useState("");
-  const [reminderTime, setReminderTime] = useState(() => {
+  const [content, setContent] = useState(reminder?.itemContent ?? "");
+  const [initialReminderTime] = useState(() => {
     if (reminder?.reminderTime) {
       return toLocalDatetimeValue(reminder.reminderTime);
     }
@@ -76,6 +77,7 @@ function ReminderDialogForm({
     d.setHours(d.getHours() + 1, 0, 0, 0);
     return toLocalDatetimeValue(d.toISOString());
   });
+  const [reminderTime, setReminderTime] = useState(initialReminderTime);
   const [rrule, setRrule] = useState<string | null>(reminder?.rrule ?? null);
   const [cloneOnFire, setCloneOnFire] = useState(
     reminder?.cloneOnFire ?? false,
@@ -84,43 +86,58 @@ function ReminderDialogForm({
 
   const { mutateAsync: createEventWithSchedule, isPending: isCreating } =
     useCreateEventWithSchedule();
-  const { mutateAsync: updateEvent, isPending: isUpdatingEvent } =
-    useUpdateEvent();
+  const { mutateAsync: updateReminderItem, isPending: isUpdatingItem } =
+    useUpdateReminderItem();
   const { mutateAsync: updateSchedule, isPending: isUpdatingSchedule } =
     useUpdateSchedule();
 
-  const isPending = isCreating || isUpdatingEvent || isUpdatingSchedule;
+  const isPending = isCreating || isUpdatingItem || isUpdatingSchedule;
+  const titleChanged = title !== (reminder?.itemTitle ?? "");
+  const contentChanged = content !== (reminder?.itemContent ?? "");
+  // Notes can be untitled, so only a new or edited title has to be non-empty.
+  const titleMissing = !title.trim() && (!isEditing || titleChanged);
+  const noteEmptied =
+    reminder?.itemType === "note" && contentChanged && !content.trim();
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!title.trim() || !reminderTime) return;
+    if (titleMissing || noteEmptied || !reminderTime) return;
 
-    const isoTime = new Date(reminderTime).toISOString();
+    try {
+      const isoTime = new Date(reminderTime).toISOString();
 
-    if (isEditing && reminder) {
-      // Update event title/content
-      await updateEvent({
-        id: reminder.itemId,
-        title: title.trim(),
-        content: content.trim() || null,
-      });
+      if (isEditing && reminder) {
+        if (titleChanged || contentChanged) {
+          await updateReminderItem({
+            itemId: reminder.itemId,
+            title: titleChanged ? title.trim() : undefined,
+            content: contentChanged ? content.trim() || null : undefined,
+          });
+        }
 
-      // Update schedule
-      await updateSchedule({
-        id: reminder.id,
-        reminderTime: isoTime,
-        rrule: rrule ?? null,
-        cloneOnFire,
+        // Sending a time cancels any snooze, so only send an edited one.
+        await updateSchedule({
+          id: reminder.id,
+          reminderTime:
+            reminderTime !== initialReminderTime ? isoTime : undefined,
+          rrule: rrule ?? null,
+          cloneOnFire,
+        });
+      } else {
+        await createEventWithSchedule({
+          title: title.trim(),
+          content: content.trim() || undefined,
+          reminderTime: isoTime,
+          rrule: rrule ?? undefined,
+          cloneOnFire,
+          tagIds: tagIds.length > 0 ? tagIds : undefined,
+        });
+      }
+    } catch (error) {
+      toast.error("Failed to save reminder", {
+        description: error instanceof Error ? error.message : undefined,
       });
-    } else {
-      await createEventWithSchedule({
-        title: title.trim(),
-        content: content.trim() || undefined,
-        reminderTime: isoTime,
-        rrule: rrule ?? undefined,
-        cloneOnFire,
-        tagIds: tagIds.length > 0 ? tagIds : undefined,
-      });
+      return;
     }
 
     onOpenChange(false);
@@ -147,7 +164,7 @@ function ReminderDialogForm({
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 autoFocus
-                required
+                required={!isEditing || !!reminder?.itemTitle}
               />
             </div>
 
@@ -213,7 +230,7 @@ function ReminderDialogForm({
           </Button>
           <Button
             type="submit"
-            disabled={isPending || !title.trim() || !reminderTime}
+            disabled={isPending || titleMissing || noteEmptied || !reminderTime}
           >
             {isEditing ? "Save" : "Create"}
           </Button>

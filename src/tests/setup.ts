@@ -4,6 +4,9 @@ import { cleanup } from "@testing-library/react";
 import { afterEach, beforeAll, afterAll } from "vitest";
 import { server } from "./mock/node";
 
+// Server env validation requires it; SQL tests use PGlite, not this URL.
+process.env.DATABASE_URL ||= "postgres://unused/unused";
+
 // Establish API mocking before all tests.
 beforeAll(() => server.listen());
 

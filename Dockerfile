@@ -1,9 +1,9 @@
 # -------- Dependencies --------
-FROM node:22-alpine AS deps
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS deps
 RUN apk add --no-cache libc6-compat
 WORKDIR /app
 COPY package.json pnpm-lock.yaml ./
-RUN npm install -g pnpm && pnpm install --frozen-lockfile
+RUN corepack enable && pnpm install --frozen-lockfile
 
 # -------- Build --------
 FROM deps AS builder
@@ -15,7 +15,7 @@ COPY . .
 RUN rm -rf .output .vinxi node_modules/.vite node_modules/.cache && pnpm build
 
 # -------- Production Runtime --------
-FROM node:22-alpine AS runtime
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS runtime
 WORKDIR /app
 
 # Security: non-root user
@@ -26,18 +26,22 @@ ENV NODE_ENV=production
 
 # Copy Nitro server output (self-contained, no node_modules needed)
 COPY --from=builder /app/.output ./.output
-# Production boot wrapper — eagerly starts the scheduler
+# Production boot wrapper — applies migrations, then starts the server
 COPY --from=builder /app/boot.mjs ./
+COPY --from=builder /app/src/config/env.schema.mjs ./src/config/env.schema.mjs
 # Migration assets: SQL files + source runner
 COPY --from=builder /app/drizzle ./drizzle
 COPY --from=builder /app/src/db/migrate.ts ./src/db/migrate.ts
-COPY --from=builder /app/package.json ./
-COPY --from=builder /app/pnpm-lock.yaml ./
-RUN npm install -g pnpm && pnpm install --prod --frozen-lockfile
+COPY --from=builder /app/package.json /app/pnpm-lock.yaml ./
+RUN corepack enable && pnpm install --prod --frozen-lockfile
 
 USER nodejs
 
 EXPOSE 3000
+
+# Checks the app and the database
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=2s --retries=3 \
+  CMD wget -q -O /dev/null "http://127.0.0.1:${PORT:-3000}/healthz" || exit 1
 
 # boot.mjs applies pending Drizzle migrations against DATABASE_URL before
 # starting the server. To run migrations standalone (e.g. CI smoke check):

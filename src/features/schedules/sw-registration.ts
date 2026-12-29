@@ -1,6 +1,5 @@
 import { toast } from "sonner";
 import { clientEnv } from "~/config/env.client";
-import { DEFAULT_USER_ID } from "./consts";
 import { subscribePush, unsubscribePush } from "./server";
 
 type ReminderMessage = {
@@ -16,6 +15,14 @@ function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(buffer);
   for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
   return out;
+}
+
+function usesKey(sub: PushSubscription, key: Uint8Array): boolean {
+  const current = sub.options.applicationServerKey;
+  // Some browsers do not report the key; keep what may well be valid.
+  if (!current) return true;
+  const bytes = new Uint8Array(current);
+  return bytes.length === key.length && bytes.every((b, i) => b === key[i]);
 }
 
 /**
@@ -76,7 +83,8 @@ async function getRegistrationWithTimeout(
 
 /**
  * Ensure the current browser has a push subscription registered with the
- * server. Should be called after notification permission is granted.
+ * server, replacing one made with a different VAPID key. Should be called
+ * after notification permission is granted.
  */
 export async function ensurePushSubscription(): Promise<PushSubscription | null> {
   console.info("[push] ensurePushSubscription start");
@@ -100,7 +108,16 @@ export async function ensurePushSubscription(): Promise<PushSubscription | null>
 
   const registration = await getRegistrationWithTimeout();
   console.info("[push] registration ready, state=", registration.active?.state);
+  const applicationServerKey = urlBase64ToUint8Array(publicKey);
   let sub = await registration.pushManager.getSubscription();
+  let replacedEndpoint: string | null = null;
+
+  if (sub && !usesKey(sub, applicationServerKey)) {
+    console.info("[push] VAPID key changed — replacing the subscription");
+    replacedEndpoint = sub.endpoint;
+    await sub.unsubscribe();
+    sub = null;
+  }
 
   if (!sub) {
     console.info(
@@ -108,7 +125,7 @@ export async function ensurePushSubscription(): Promise<PushSubscription | null>
     );
     sub = await registration.pushManager.subscribe({
       userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(publicKey),
+      applicationServerKey,
     });
     console.info(
       "[push] subscribed, endpoint=",
@@ -139,7 +156,6 @@ export async function ensurePushSubscription(): Promise<PushSubscription | null>
         endpoint: sub.endpoint,
         p256dh,
         auth,
-        userId: DEFAULT_USER_ID,
       },
     });
     console.info("[push] subscribePush server fn returned", result);
@@ -148,21 +164,17 @@ export async function ensurePushSubscription(): Promise<PushSubscription | null>
     throw err;
   }
 
-  return sub;
-}
-
-export async function removePushSubscription(): Promise<void> {
-  if (!isPushSupported()) return;
-  const registration = await getRegistrationWithTimeout();
-  const sub = await registration.pushManager.getSubscription();
-  if (!sub) return;
-  try {
-    await sub.unsubscribe();
-  } finally {
+  if (replacedEndpoint && replacedEndpoint !== sub.endpoint) {
+    // Best effort: the server also prunes it once the push service reports it
+    // gone.
     await unsubscribePush({
-      data: { endpoint: sub.endpoint, userId: DEFAULT_USER_ID },
-    });
+      data: { endpoint: replacedEndpoint },
+    }).catch((err) =>
+      console.warn("[push] could not remove the old subscription:", err),
+    );
   }
+
+  return sub;
 }
 
 /**

@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Drawer,
@@ -24,6 +24,7 @@ import {
 } from "~/features/notes/mutations";
 import { fetchNoteQueryOptions } from "~/features/notes/queries";
 import { Note } from "~/features/notes/types";
+import { sameIds, useDraft } from "~/hooks/useDraft";
 
 interface NoteDialogProps {
   open: boolean;
@@ -40,13 +41,10 @@ export function NoteDialog({
   defaultDate,
   defaultTagIds,
 }: NoteDialogProps) {
-  const {
-    data: noteWithRelations,
-    isLoading,
-    isError,
-  } = useQuery({
+  const { data: noteWithRelations, isError } = useQuery({
     ...fetchNoteQueryOptions(note?.id ?? ""),
     enabled: open && !!note?.id,
+    staleTime: 0,
   });
 
   const resolvedNote = note?.id
@@ -72,9 +70,12 @@ export function NoteDialog({
   return (
     <Drawer open={open} onOpenChange={onOpenChange} direction="right">
       <DrawerContent>
-        {isLoading && note?.id ? (
+        {note?.id && !resolvedNote ? (
+          // Never the empty form: submitting it would create a second note.
           <DrawerHeader>
-            <DrawerTitle>Loading…</DrawerTitle>
+            <DrawerTitle>
+              {noteWithRelations === null ? "Note not found" : "Loading…"}
+            </DrawerTitle>
           </DrawerHeader>
         ) : (
           <NoteDialogForm
@@ -109,11 +110,12 @@ function NoteDialogForm({
 }) {
   const isEditing = !!note;
 
-  const [content, setContent] = useState(note?.content ?? "");
-  const [title, setTitle] = useState(note?.title ?? "");
-  const [date, setDate] = useState(note?.date ?? defaultDate ?? "");
-  const [tagIds, setTagIds] = useState<string[]>(
+  const content = useDraft(note?.content ?? "");
+  const title = useDraft(note?.title ?? "");
+  const date = useDraft(note?.date ?? defaultDate ?? "");
+  const tagIds = useDraft(
     note?.tags?.map((t) => t.id) ?? defaultTagIds ?? [],
+    sameIds,
   );
 
   const { mutateAsync: createNote, isPending: isCreating } = useCreateNote();
@@ -126,37 +128,45 @@ function NoteDialogForm({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!content.trim()) return;
+    if (!content.value.trim()) return;
 
-    if (isEditing && note) {
-      await updateNote({
-        id: note.id,
-        content: content.trim(),
-        title: title.trim() || null,
-        date: date || null,
-        tagIds,
-      });
+    try {
+      if (isEditing && note) {
+        // Only what was edited: the rest may have changed since it was loaded.
+        const changes = {
+          ...(content.changed && { content: content.value.trim() }),
+          ...(title.changed && { title: title.value.trim() || null }),
+          ...(date.changed && { date: date.value || null }),
+          ...(tagIds.changed && { tagIds: tagIds.value }),
+        };
+        if (Object.keys(changes).length > 0) {
+          await updateNote({ id: note.id, ...changes });
+        }
 
-      // Persist any in-progress reminder the user typed but didn't
-      // explicitly click "Add reminder" for.
-      await schedulesSectionRef.current?.commitPending();
+        // Re-trigger AI if content changed and title was AI-generated (user didn't set one)
+        if (content.changed && !title.value.trim()) {
+          triggerAI(note.id);
+        }
 
-      // Re-trigger AI if content changed and title was AI-generated (user didn't set one)
-      if (content.trim() !== note.content && !title.trim()) {
-        triggerAI(note.id);
+        // Persist any in-progress reminder the user typed but didn't
+        // explicitly click "Add reminder" for.
+        await schedulesSectionRef.current?.commitPending();
+      } else {
+        const result = await createNote({
+          content: content.value.trim(),
+          title: title.value.trim() || undefined,
+          date: date.value || undefined,
+          tagIds: tagIds.value.length > 0 ? tagIds.value : undefined,
+        });
+
+        // Fire-and-forget AI processing — only when no title is set
+        if (result?.id && !title.value.trim()) {
+          triggerAI(result.id);
+        }
       }
-    } else {
-      const result = await createNote({
-        content: content.trim(),
-        title: title.trim() || undefined,
-        date: date || undefined,
-        tagIds: tagIds.length > 0 ? tagIds : undefined,
-      });
-
-      // Fire-and-forget AI processing — only when no title is set
-      if (result?.id && !title.trim()) {
-        triggerAI(result.id);
-      }
+    } catch {
+      // The error toast is global; stay open so nothing typed is lost.
+      return;
     }
 
     onOpenChange(false);
@@ -176,8 +186,8 @@ function NoteDialogForm({
               <Label htmlFor="note-content">Content</Label>
               <MarkdownEditor
                 id="note-content"
-                value={content}
-                onChange={setContent}
+                value={content.value}
+                onChange={content.set}
                 placeholder="Jot something down…"
                 autoFocus
               />
@@ -190,8 +200,8 @@ function NoteDialogForm({
                 id="note-title"
                 type="text"
                 placeholder="AI will generate a title"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
+                value={title.value}
+                onChange={(e) => title.set(e.target.value)}
                 spellCheck
               />
             </div>
@@ -200,11 +210,11 @@ function NoteDialogForm({
             <div className="space-y-1.5 px-4">
               <div className="flex items-center justify-between">
                 <Label htmlFor="note-date">Date</Label>
-                {date && (
+                {date.value && (
                   <button
                     type="button"
                     className="cursor-pointer text-xs text-blue-500 hover:text-blue-600"
-                    onClick={() => setDate("")}
+                    onClick={() => date.set("")}
                   >
                     Clear
                   </button>
@@ -213,8 +223,8 @@ function NoteDialogForm({
               <DateTimePicker
                 id="note-date"
                 mode="date"
-                value={date}
-                onChange={setDate}
+                value={date.value}
+                onChange={date.set}
                 placeholder="No date"
               />
             </div>
@@ -222,7 +232,10 @@ function NoteDialogForm({
             {/* Tags */}
             <div className="space-y-1.5 px-4">
               <Label>Tags</Label>
-              <TagMultiSelect selectedTagIds={tagIds} onChange={setTagIds} />
+              <TagMultiSelect
+                selectedTagIds={tagIds.value}
+                onChange={tagIds.set}
+              />
             </div>
 
             {/* Reminders (only in edit mode — schedules attach to existing items) */}
@@ -245,7 +258,7 @@ function NoteDialogForm({
           >
             Cancel
           </Button>
-          <Button type="submit" disabled={isPending || !content.trim()}>
+          <Button type="submit" disabled={isPending || !content.value.trim()}>
             {isEditing ? "Save" : "Create"}
           </Button>
         </DrawerFooter>

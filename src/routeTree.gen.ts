@@ -11,12 +11,12 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
-import { Route as AppTagsRouteImport } from './routes/_app/tags'
-import { Route as AppRemindersRouteImport } from './routes/_app/reminders'
-import { Route as AppNotesRouteImport } from './routes/_app/notes'
 import { Route as AppBacklogRouteImport } from './routes/_app/backlog'
-import { Route as AppTagTagIdRouteImport } from './routes/_app/tag/$tagId'
+import { Route as AppNotesRouteImport } from './routes/_app/notes'
+import { Route as AppRemindersRouteImport } from './routes/_app/reminders'
+import { Route as AppTagsRouteImport } from './routes/_app/tags'
 import { Route as AppDayDateRouteImport } from './routes/_app/day/$date'
+import { Route as AppTagTagIdRouteImport } from './routes/_app/tag/$tagId'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -27,14 +27,9 @@ const AppIndexRoute = AppIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AppRoute,
 } as any)
-const AppTagsRoute = AppTagsRouteImport.update({
-  id: '/tags',
-  path: '/tags',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppRemindersRoute = AppRemindersRouteImport.update({
-  id: '/reminders',
-  path: '/reminders',
+const AppBacklogRoute = AppBacklogRouteImport.update({
+  id: '/backlog',
+  path: '/backlog',
   getParentRoute: () => AppRoute,
 } as any)
 const AppNotesRoute = AppNotesRouteImport.update({
@@ -42,19 +37,24 @@ const AppNotesRoute = AppNotesRouteImport.update({
   path: '/notes',
   getParentRoute: () => AppRoute,
 } as any)
-const AppBacklogRoute = AppBacklogRouteImport.update({
-  id: '/backlog',
-  path: '/backlog',
+const AppRemindersRoute = AppRemindersRouteImport.update({
+  id: '/reminders',
+  path: '/reminders',
   getParentRoute: () => AppRoute,
 } as any)
-const AppTagTagIdRoute = AppTagTagIdRouteImport.update({
-  id: '/tag/$tagId',
-  path: '/tag/$tagId',
+const AppTagsRoute = AppTagsRouteImport.update({
+  id: '/tags',
+  path: '/tags',
   getParentRoute: () => AppRoute,
 } as any)
 const AppDayDateRoute = AppDayDateRouteImport.update({
   id: '/day/$date',
   path: '/day/$date',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppTagTagIdRoute = AppTagTagIdRouteImport.update({
+  id: '/tag/$tagId',
+  path: '/tag/$tagId',
   getParentRoute: () => AppRoute,
 } as any)
 
@@ -138,18 +138,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppIndexRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/tags': {
-      id: '/_app/tags'
-      path: '/tags'
-      fullPath: '/tags'
-      preLoaderRoute: typeof AppTagsRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/reminders': {
-      id: '/_app/reminders'
-      path: '/reminders'
-      fullPath: '/reminders'
-      preLoaderRoute: typeof AppRemindersRouteImport
+    '/_app/backlog': {
+      id: '/_app/backlog'
+      path: '/backlog'
+      fullPath: '/backlog'
+      preLoaderRoute: typeof AppBacklogRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/notes': {
@@ -159,18 +152,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppNotesRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/backlog': {
-      id: '/_app/backlog'
-      path: '/backlog'
-      fullPath: '/backlog'
-      preLoaderRoute: typeof AppBacklogRouteImport
+    '/_app/reminders': {
+      id: '/_app/reminders'
+      path: '/reminders'
+      fullPath: '/reminders'
+      preLoaderRoute: typeof AppRemindersRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/tag/$tagId': {
-      id: '/_app/tag/$tagId'
-      path: '/tag/$tagId'
-      fullPath: '/tag/$tagId'
-      preLoaderRoute: typeof AppTagTagIdRouteImport
+    '/_app/tags': {
+      id: '/_app/tags'
+      path: '/tags'
+      fullPath: '/tags'
+      preLoaderRoute: typeof AppTagsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/day/$date': {
@@ -178,6 +171,13 @@ declare module '@tanstack/react-router' {
       path: '/day/$date'
       fullPath: '/day/$date'
       preLoaderRoute: typeof AppDayDateRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/tag/$tagId': {
+      id: '/_app/tag/$tagId'
+      path: '/tag/$tagId'
+      fullPath: '/tag/$tagId'
+      preLoaderRoute: typeof AppTagTagIdRouteImport
       parentRoute: typeof AppRoute
     }
   }
@@ -213,10 +213,11 @@ export const routeTree = rootRouteImport
   ._addFileTypes<FileRouteTypes>()
 
 import type { getRouter } from './router.tsx'
-import type { createStart } from '@tanstack/react-start'
+import type { startInstance } from './start.ts'
 declare module '@tanstack/react-start' {
   interface Register {
     ssr: true
     router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
   }
 }

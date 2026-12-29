@@ -1,6 +1,6 @@
 # whatIdid
 
-A personal task tracker, notes system, and reminder app with AI-powered features. Built as a **Progressive Web App (PWA)** — installable on mobile and desktop with offline support and automatic updates.
+A personal task tracker, notes system, and reminder app with AI-powered features. Built as a **Progressive Web App (PWA)**, installable on mobile and desktop. It needs a network connection.
 
 ## Tech Stack
 
@@ -14,6 +14,7 @@ A personal task tracker, notes system, and reminder app with AI-powered features
 
 ```sh
 pnpm install
+pnpm db:migrate   # needs DATABASE_URL in your shell
 pnpm dev
 ```
 
@@ -24,45 +25,54 @@ The app runs at `http://localhost:55001` by default.
 ```sh
 pnpm db:generate   # Generate Drizzle migrations
 pnpm db:migrate    # Run migrations
-pnpm db:seed       # Seed sample data
+pnpm db:seed       # Seed sample data (deletes all existing data)
 pnpm db:studio     # Open Drizzle Studio
 ```
+
+`db:seed` refuses to run unless the database name ends in `_test`. To seed your development database for the first time, run `ALLOW_DB_SEED=1 pnpm db:seed`. This deletes everything in it.
 
 ### Testing
 
 ```sh
-pnpm test          # Unit tests (Vitest)
+pnpm test          # Unit tests (Vitest; SQL tests use PGlite, no Postgres needed)
 pnpm test:e2e      # E2E tests (Playwright)
 pnpm test:e2e:ui   # Playwright UI mode
+```
+
+E2E tests re-seed the database in `DATABASE_URL`, so give them their own. Create it once (`CREATE DATABASE whatidid_test;`), stop any running dev server, then run:
+
+```sh
+DATABASE_URL=postgres://whatidid:whatidid@db:5432/whatidid_test pnpm test:e2e
 ```
 
 ### Build & Preview
 
 ```sh
-pnpm build         # Production build (includes PWA service worker generation)
-pnpm start         # Start production server
+pnpm build         # Production build and type check
+pnpm start         # Start the built server (no migrations; the Docker image runs boot.mjs)
 ```
 
 The app ships a hand-rolled service worker at `public/sw.js` (copied to the Nitro output directory during build). It handles `push`, `notificationclick`, and skip-waiting for reload prompts. It does not precache assets.
+
+Reminder notifications are delivered at least once: failed sends are retried up to 5 times within a day, and a crash mid-send can produce a duplicate.
 
 ## PWA
 
 The app is a fully installable Progressive Web App:
 
 - **Installable** — "Add to Home Screen" on mobile, install button on desktop browsers
-- **Auto-updates** — when a new version is deployed, users see a reload prompt
 - **Standalone mode** — runs without browser chrome when installed (`display: standalone`)
 
 ### PWA Configuration
 
 - **Service worker:** Hand-rolled `public/sw.js` — handles `push` / `notificationclick` events and SKIP_WAITING messages
 - **Manifest:** `public/site.webmanifest`
-- **Update strategy:** reload prompt when a new SW takes control (user chooses when to reload)
+- **Updates:** a new service worker takes over as soon as it installs
 - **Icons:** 192x192 and 512x512 PNG icons in `public/`, plus maskable variant
 
 ### Testing the PWA locally
 
-The service worker is **not registered in dev mode**. To test PWA behavior:
+To test PWA behavior against a production build:
 
 ```sh
 pnpm build && pnpm start
@@ -83,30 +93,112 @@ Web Push works in all modern browsers but has platform-specific quirks. If a sub
 | **Safari (macOS Sonoma+)**      | Must be installed via File → **Add to Dock**. Push is not delivered to regular Safari windows.                                                             |
 | Chrome / Edge (Android)         | Works out of the box.                                                                                                                                      |
 
+The server accepts subscriptions only from the push services of these browsers (Google, Mozilla, Apple and Microsoft).
+
 The `/reminders` page surfaces a permission banner that walks users through granting permission and subscribing.
 
 ## Production Deployment
 
+> **The app has no login page.** It has one user and relies on Cloudflare Access to sign them in. Without the two `CF_ACCESS_*` variables below, anyone who can reach it can read, change and delete all data; then run it only on a private network (for example a VPN). Never expose it directly to the internet.
+
 The image is published to GHCR by `.github/workflows/deploy.yml` on every push to `main`. The runtime container expects:
 
 - `DATABASE_URL` — required. Migrations are applied automatically on container start by `boot.mjs` (idempotent — drizzle tracks applied migrations via the `__drizzle_migrations` table).
-- `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` — required for push notifications. The CI build fails loudly if `VAPID_PUBLIC_KEY` is missing because empty-string substitution would silently ship a broken client bundle.
-- `AI_API_KEY` (optional) — AI title/keyword generation degrades gracefully when absent.
+- `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` — required for push notifications. The image build takes the public key as `VITE_VAPID_PUBLIC_KEY` from the `VAPID_PUBLIC_KEY` repository variable, and the deploy workflow fails if that is empty.
+- `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD` — see [Cloudflare Access](#cloudflare-access). Set both, or neither.
+- `AI_API_KEY` (optional) — turns on AI titles and keywords for notes. **It sends note text to xAI** (`api.x.ai`): each time you save a note without a title, up to the first 1,000 characters of its text go out to extract keywords, and again to write a title if the text is longer than 80 characters. Tasks and reminders are not sent. Without the key, nothing is sent and notes work as normal.
+
+The container exits at start-up if a server variable is invalid.
+
+### Cloudflare Access
+
+With both variables set, the server checks the `Cf-Access-Jwt-Assertion` token that Cloudflare Access adds to every request: signature, issuer, audience and expiry. This stops other containers on the same network from reaching your data. With neither set, the check is off and the log says so at start-up.
+
+- `CF_ACCESS_TEAM_DOMAIN` — the team domain, such as `team.cloudflareaccess.com` (a leading `https://`, trailing slashes and capitals are ignored)
+- `CF_ACCESS_AUD` — the 64-character Application Audience (AUD) tag of the Access application
+
+**The Access policy must allow only you**, for example an Allow policy that includes just your email address. The server accepts everyone the policy lets in, and they all see and edit the same data. Do not use a rule such as "Everyone" or a whole email domain.
+
+The server downloads the signing certificates from the team domain, so the container needs outbound HTTPS. It answers 403 to a missing or invalid token and 503 while it cannot load the certificates; the log gives the reason. If you are locked out by a wrong value, correct it or unset both variables, and recreate the container.
+
+Two things do not need a token at the container, though Cloudflare Access still protects them from outside:
+
+- `/healthz` and `/healthz/scheduler`
+- Static files: scripts, styles, icons, `/sw.js`, `/site.webmanifest` and `/version.json`. They hold no personal data.
+
+Push notifications arrive through the browser's push service, so they keep working when the Access session has expired. Opening one then leads to the sign-in page.
+
+The server also refuses state-changing requests and server function calls (`/_serverFn/`) that a browser sends from another site.
+
+### Health and shutdown
+
+`GET /healthz` returns `200 ok` when the app and the database respond, and `503 unavailable` otherwise. The image's `HEALTHCHECK` uses it, so `docker ps` shows the state. Docker does not restart an unhealthy container by itself, but a proxy such as Traefik stops routing to it. The `HEALTHCHECK` uses `--start-interval`, which needs Docker Engine 25 or later to take effect.
+
+`GET /healthz/scheduler` returns `200 ok` when the reminder scheduler had a successful run in the last 3 minutes, and `503 unavailable` otherwise. It does not affect the container's health, so point a monitor at it if you want to be told. The log also reports a stale scheduler.
+
+On `SIGTERM` (`docker stop`) the server stops the scheduler, finishes the current scheduler run and open requests, closes the database and exits. It gives up after 9 seconds.
+
+### Back up before deploying
+
+A new image migrates the database as soon as it starts, so **take a backup before deploying it**. The scripts read `DATABASE_URL` and need `pg_dump` / `pg_restore` of the same major version as the server (a newer `pg_restore` can fail on an older server).
+
+```sh
+scripts/db-backup.sh        # writes backups/whatidid-<UTC time>.dump
+```
+
+Without the Postgres client tools installed, run it in a container that can reach the database (change the `postgres:17-alpine` tag to match the server's major version, and add `--network <name>` if needed):
+
+```sh
+docker run --rm -e DATABASE_URL -v "$PWD:/app" -w /app postgres:17-alpine sh scripts/db-backup.sh
+```
+
+The dump holds all your data. Keep a copy off the database host.
+
+To restore (steps 2 and 3 can run in that same container, with their command in place of `sh scripts/db-backup.sh`):
+
+1. Stop the app container.
+2. Set the current database aside and create an empty one. Connect to the `postgres` database with the same credentials:
+
+   ```sh
+   psql "postgres://<user>:<password>@<host>:5432/postgres" \
+     -c 'ALTER DATABASE whatidid RENAME TO whatidid_broken' \
+     -c 'CREATE DATABASE whatidid'
+   ```
+
+3. Run `scripts/db-restore.sh backups/<file>.dump`. It restores everything or nothing, and fails if the database is not empty.
+4. Start the image you ran before (`ghcr.io/<owner>/whatidid:<commit sha>`), since `latest` would migrate the restored data again.
+5. Once the app looks right, drop `whatidid_broken`.
 
 ## Environment Variables
 
-Create a `.env.local` file in the project root:
+| Variable                | Used by         | Required | Description                                                         |
+| ----------------------- | --------------- | -------- | ------------------------------------------------------------------- |
+| `DATABASE_URL`          | Server, scripts | Yes      | PostgreSQL connection string                                        |
+| `VITE_APP_NAME`         | Client build    | Yes      | App name; the client throws without it                              |
+| `VITE_VAPID_PUBLIC_KEY` | Client build    | No       | Same value as `VAPID_PUBLIC_KEY`; the browser needs it to subscribe |
+| `VAPID_PUBLIC_KEY`      | Server          | No       | Web Push public key                                                 |
+| `VAPID_PRIVATE_KEY`     | Server          | No       | Web Push private key (or Docker secret `vapid_private_key`)         |
+| `VAPID_SUBJECT`         | Server          | No       | `mailto:` or `https:` contact for the push service                  |
+| `CF_ACCESS_TEAM_DOMAIN` | Server          | No       | Cloudflare Access team domain; set together with `CF_ACCESS_AUD`    |
+| `CF_ACCESS_AUD`         | Server          | No       | Application Audience tag of the Access application                  |
+| `AI_PROVIDER`           | Server          | No       | `xai` (default and only value)                                      |
+| `AI_API_KEY`            | Server          | No       | xAI API key (or Docker secret `ai_api_key`)                         |
+| `NODE_ENV`              | Server          | No       | `development`, `production` (default) or `test`                     |
+| `PORT`                  | Server          | No       | Port of the built server, default 3000                              |
+| `ALLOW_DB_SEED`         | `db:seed`       | No       | `1` allows seeding a database whose name does not end in `_test`    |
 
-| Variable            | Scope  | Required | Description                                          |
-| ------------------- | ------ | -------- | ---------------------------------------------------- |
-| `DATABASE_URL`      | Server | Yes      | PostgreSQL connection string                         |
-| `AI_PROVIDER`       | Server | No       | `xai` (default), `openai`, `ollama`, `anthropic`     |
-| `AI_API_KEY`        | Server | No       | API key for the AI provider (AI degrades gracefully) |
-| `VAPID_PUBLIC_KEY`  | Both   | No       | Web Push VAPID public key (Phase 9)                  |
-| `VAPID_PRIVATE_KEY` | Server | No       | Web Push VAPID private key (Phase 9)                 |
-| `VAPID_SUBJECT`     | Server | No       | VAPID subject identifier (Phase 9)                   |
+An empty value counts as unset for the server variables. `VITE_*` values are fixed at build time.
 
-> Never commit secrets or API keys. Server-only vars are in `src/config/env.server.ts`, client vars in `src/config/env.client.ts`.
+Where local commands read them from (a variable already set in your shell always wins):
+
+| Command                                       | Env files read                  |
+| --------------------------------------------- | ------------------------------- |
+| `pnpm dev`, `pnpm build`, `pnpm test`         | `.env`, `.env.local`, per mode  |
+| `pnpm db:generate`, `pnpm db:studio`          | `.env`                          |
+| `pnpm start`                                  | `.env`                          |
+| `pnpm db:migrate`, `pnpm db:seed`, `boot.mjs` | none: export them in your shell |
+
+> Never commit secrets or API keys. `.env*` files are ignored by git and Docker, except `.env.example`.
 
 ## Project Structure
 
@@ -114,7 +206,7 @@ Create a `.env.local` file in the project root:
 src/
   features/{domain}/   # Feature modules (items, tasks, tags, notes, events, schedules, ai)
   components/          # Shared UI components
-  components/ui/       # Primitive UI components (button, dialog, input, etc.)
+  components/ui/       # Primitive UI components (button, drawer, input, etc.)
   routes/              # File-based routes (TanStack Router)
   db/                  # Database schema, client, seed data
   config/              # Environment configuration

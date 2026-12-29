@@ -57,6 +57,34 @@
       "when": 1776975395989,
       "tag": "0007_clumsy_johnny_storm",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798486079179,
+      "tag": "0008_repair_skipped_migrations",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798486689428,
+      "tag": "0009_schedule_anchor_and_time_zone",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798490070021,
+      "tag": "0010_notification_deliveries",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798493863424,
+      "tag": "0011_indexes_checks_and_sort_keys",
+      "breakpoints": true
     }
   ]
 }

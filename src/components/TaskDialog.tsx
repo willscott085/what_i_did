@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Drawer,
@@ -26,6 +26,7 @@ import {
 } from "~/features/tasks/mutations";
 import { fetchTaskQueryOptions } from "~/features/tasks/queries";
 import { Task, TaskWithRelations } from "~/features/tasks/types";
+import { sameIds, useDraft } from "~/hooks/useDraft";
 
 interface TaskDialogProps {
   open: boolean;
@@ -44,13 +45,10 @@ export function TaskDialog({
   defaultParentTaskId,
   defaultTagIds,
 }: TaskDialogProps) {
-  const {
-    data: taskWithRelations,
-    isLoading,
-    isError,
-  } = useQuery({
+  const { data: taskWithRelations, isError } = useQuery({
     ...fetchTaskQueryOptions(task?.id ?? ""),
     enabled: open && !!task?.id,
+    staleTime: 0,
   });
 
   const resolvedTask: TaskWithRelations | null = task?.id
@@ -75,9 +73,12 @@ export function TaskDialog({
   return (
     <Drawer open={open} onOpenChange={onOpenChange} direction="right">
       <DrawerContent>
-        {isLoading && task?.id ? (
+        {task?.id && !resolvedTask ? (
+          // Never the empty form: submitting it would create a second task.
           <DrawerHeader>
-            <DrawerTitle>Loading…</DrawerTitle>
+            <DrawerTitle>
+              {taskWithRelations === null ? "Task not found" : "Loading…"}
+            </DrawerTitle>
           </DrawerHeader>
         ) : (
           <TaskDialogForm
@@ -109,15 +110,14 @@ function TaskDialogForm({
 }) {
   const isEditing = !!task;
 
-  const [title, setTitle] = useState(task?.title ?? "");
-  const [notes, setNotes] = useState(task?.notes ?? "");
-  const [startDate, setStartDate] = useState(
-    task?.startDate ?? defaultStartDate ?? "",
-  );
-  const [tagIds, setTagIds] = useState<string[]>(
+  const title = useDraft(task?.title ?? "");
+  const notes = useDraft(task?.notes ?? "");
+  const startDate = useDraft(task?.startDate ?? defaultStartDate ?? "");
+  const tagIds = useDraft(
     task?.tags?.map((t) => t.id) ?? defaultTagIds ?? [],
+    sameIds,
   );
-  const [subtasks, setSubtasks] = useState<Task[]>(task?.subtasks ?? []);
+  const subtasks = task?.subtasks ?? [];
 
   const { mutateAsync: createTask, isPending: isCreating } = useCreateTask();
   const { mutateAsync: updateFullTask, isPending: isUpdating } =
@@ -132,27 +132,35 @@ function TaskDialogForm({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!title.trim()) return;
+    if (!title.value.trim()) return;
 
-    if (isEditing && task) {
-      await updateFullTask({
-        id: task.id,
-        title: title.trim(),
-        notes: notes || null,
-        startDate: startDate || null,
-        tagIds,
-      });
-      // Persist any in-progress reminder the user typed but didn't
-      // explicitly click "Add reminder" for.
-      await schedulesSectionRef.current?.commitPending();
-    } else {
-      await createTask({
-        title: title.trim(),
-        notes: notes || undefined,
-        startDate: startDate || undefined,
-        parentTaskId: defaultParentTaskId,
-        tagIds: tagIds.length > 0 ? tagIds : undefined,
-      });
+    try {
+      if (isEditing && task) {
+        // Only what was edited: the rest may have changed since it was loaded.
+        const changes = {
+          ...(title.changed && { title: title.value.trim() }),
+          ...(notes.changed && { notes: notes.value || null }),
+          ...(startDate.changed && { startDate: startDate.value || null }),
+          ...(tagIds.changed && { tagIds: tagIds.value }),
+        };
+        if (Object.keys(changes).length > 0) {
+          await updateFullTask({ id: task.id, ...changes });
+        }
+        // Persist any in-progress reminder the user typed but didn't
+        // explicitly click "Add reminder" for.
+        await schedulesSectionRef.current?.commitPending();
+      } else {
+        await createTask({
+          title: title.value.trim(),
+          notes: notes.value || undefined,
+          startDate: startDate.value || undefined,
+          parentTaskId: defaultParentTaskId,
+          tagIds: tagIds.value.length > 0 ? tagIds.value : undefined,
+        });
+      }
+    } catch {
+      // The error toast is global; stay open so nothing typed is lost.
+      return;
     }
 
     onOpenChange(false);
@@ -160,38 +168,16 @@ function TaskDialogForm({
 
   function handleAddSubtask(subtaskTitle: string) {
     if (!task) return;
-
-    createSubtask(
-      { title: subtaskTitle, parentTaskId: task.id },
-      {
-        onSuccess: (newTask) => {
-          if (newTask) {
-            setSubtasks((prev) => [
-              ...prev,
-              {
-                ...newTask,
-                subtaskCount: 0,
-                completedSubtaskCount: 0,
-                tags: [],
-              },
-            ]);
-          }
-        },
-      },
-    );
+    createSubtask({ title: subtaskTitle, parentTaskId: task.id });
   }
 
   function handleCompleteSubtask(taskId: string, completed: boolean) {
     const dateCompleted = completed ? new Date().toISOString() : null;
     completeSubtask({ taskId, dateCompleted });
-    setSubtasks((prev) =>
-      prev.map((s) => (s.id === taskId ? { ...s, dateCompleted } : s)),
-    );
   }
 
   function handleDeleteSubtask(taskId: string) {
     deleteSubtask(taskId);
-    setSubtasks((prev) => prev.filter((s) => s.id !== taskId));
   }
 
   return (
@@ -210,8 +196,8 @@ function TaskDialogForm({
                 id="task-title"
                 type="text"
                 placeholder="What needs to be done?"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
+                value={title.value}
+                onChange={(e) => title.set(e.target.value)}
                 autoFocus
                 spellCheck
               />
@@ -221,11 +207,11 @@ function TaskDialogForm({
             <div className="space-y-1.5 px-4">
               <div className="flex items-center justify-between">
                 <Label htmlFor="task-start-date">Start Date</Label>
-                {startDate && (
+                {startDate.value && (
                   <button
                     type="button"
                     className="cursor-pointer text-xs text-blue-500 hover:text-blue-600"
-                    onClick={() => setStartDate("")}
+                    onClick={() => startDate.set("")}
                   >
                     Clear
                   </button>
@@ -234,8 +220,8 @@ function TaskDialogForm({
               <DateTimePicker
                 id="task-start-date"
                 mode="date"
-                value={startDate}
-                onChange={setStartDate}
+                value={startDate.value}
+                onChange={startDate.set}
                 placeholder="No start date"
               />
             </div>
@@ -243,7 +229,10 @@ function TaskDialogForm({
             {/* Tags */}
             <div className="space-y-1.5 px-4">
               <Label>Tags</Label>
-              <TagMultiSelect selectedTagIds={tagIds} onChange={setTagIds} />
+              <TagMultiSelect
+                selectedTagIds={tagIds.value}
+                onChange={tagIds.set}
+              />
             </div>
 
             {/* Notes */}
@@ -251,8 +240,8 @@ function TaskDialogForm({
               <Label htmlFor="task-notes">Notes</Label>
               <MarkdownEditor
                 id="task-notes"
-                value={notes}
-                onChange={setNotes}
+                value={notes.value}
+                onChange={notes.set}
                 placeholder="Add notes…"
                 size="sm"
               />
@@ -291,7 +280,7 @@ function TaskDialogForm({
           >
             Cancel
           </Button>
-          <Button type="submit" disabled={isPending || !title.trim()}>
+          <Button type="submit" disabled={isPending || !title.value.trim()}>
             {isEditing ? "Save" : "Create"}
           </Button>
         </DrawerFooter>

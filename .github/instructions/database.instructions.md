@@ -7,11 +7,11 @@ applyTo: "src/db/**"
 ## Schema Conventions (`src/db/schema.ts`)
 
 - Use `pgTable` from `drizzle-orm/pg-core`
-- All tables include a `userId` text column (multi-user ready, hardcode '1' for now)
-- Use `text` for IDs — generate with a prefix pattern (e.g., `tsk_`, `lst_`, `cat_`, `tag_`, `nte_`)
+- Owning tables (`items`, `tags`, `pushSubscriptions`, `notificationDeliveries`) have a `userId` text column; child tables are scoped through `items.userId`
+- Use `text` for IDs — generate with a prefix pattern (e.g., `tsk_`, `nte_`, `evt_`, `tag_`, `sch_`)
 - Use `text` for dates — store as ISO 8601 strings
-- Use `integer` for sort order fields
-- Use `text` for structured data stored as JSON (e.g., recurrence rules)
+- Sort order is a `text` fractional-indexing key (`fractional-indexing`)
+- Recurrence rules (`schedules.rrule`) are iCalendar RRULE strings stored as `text`, not JSON
 - Foreign keys: use `.references(() => otherTable.id)` with explicit `onDelete` behavior
 
 ## Client Singleton (`src/db/index.ts`)
@@ -35,8 +35,10 @@ export const db = drizzle(client, { schema });
 
 - Generate: `pnpm db:generate`
 - Apply: `pnpm db:migrate`
-- Never edit generated migration files manually
-- Seed data in `src/db/seed.ts` — run via `pnpm db:seed`
+- Never edit a migration that has shipped; for hand-written SQL use `pnpm db:generate --custom`
+- `when` in `drizzle/meta/_journal.json` must increase with each entry, or drizzle skips the migration
+- `boot.mjs` applies migrations on production start
+- Seed data in `src/db/seed.ts` — `pnpm db:seed` deletes all data first and refuses unless the database name ends in `_test` or `ALLOW_DB_SEED=1`
 
 ## Query Patterns
 
@@ -46,4 +48,4 @@ export const db = drizzle(client, { schema });
 - Use `db.insert(table).values({...})` for creates
 - Use `db.update(table).set({...}).where(...)` for updates
 - Use `db.delete(table).where(...)` for deletes
-- For joins, use `db.query.table.findMany({ with: { relation: true } })`
+- For related rows, use `db.query.table.findMany({ with: { relation: true } })`

@@ -12,16 +12,16 @@
 - **Framework:** React 19 (functional components, hooks), TanStack Start (full-stack)
 - **Routing:** TanStack Router (file-based routes in `src/routes/`)
 - **Data Fetching:** TanStack React Query (queries, mutations, optimistic updates)
-- **Forms:** TanStack React Form
+- **Forms:** TanStack React Form (`TaskItem`); the dialogs use `useState`
 - **Database:** PostgreSQL via Drizzle ORM
-- **Styling:** Tailwind CSS 4, tailwind-variants
-- **UI Primitives:** Radix UI (headless, accessible components — dialog, select, checkbox, tooltip, etc.)
+- **Styling:** Tailwind CSS 4, class-variance-authority
+- **UI Primitives:** Radix UI (select, checkbox, popover, tooltip, etc.), vaul for drawers and dialogs
 - **Drag & Drop:** dnd-kit (core, sortable)
 - **Testing:** Vitest, React Testing Library, MSW (mocking)
 - **Linting/Formatting:** ESLint, Prettier
 - **Build Tooling:** Vite
 - **PWA:** Hand-rolled service worker (`public/sw.js`) for push notifications and update prompt
-- **AI:** Provider-agnostic abstraction (OpenAI default, swappable)
+- **AI:** `AIProvider` interface in `src/features/ai/`; xAI is the only implementation
 
 ## Architecture
 
@@ -29,14 +29,14 @@
 
 1. **Route loaders** pre-fetch data via `ensureQueryData` with React Query options
 2. **Components** consume data via `useQuery` / `useSuspenseQuery`
-3. **Mutations** use optimistic updates: cancel in-flight queries → update cache → revalidate on settle
+3. **Mutations** that change visible state use optimistic updates: cancel in-flight queries → update cache → revalidate on settle
 4. **Server functions** (`createServerFn`) handle all data access — these run server-side and call the database directly via Drizzle
 
 ### Feature Structure
 
-Each feature domain lives in `src/features/{domain}/` with these files:
+Feature domains live in `src/features/{domain}/`, using these files as needed:
 
-- `types.ts` — TypeScript types and Zod schemas
+- `types.ts` — TypeScript types
 - `server.ts` — Server functions (data access layer)
 - `queries.ts` — React Query options (queryKey, queryFn wrapping server functions)
 - `mutations.ts` — React Query mutations with optimistic updates
@@ -62,21 +62,19 @@ export const myFunction = createServerFn({ method: "GET" })
 - Schema defined in `src/db/schema.ts`
 - Drizzle client singleton in `src/db/index.ts`
 - Migrations managed via `drizzle-kit` (`pnpm db:generate`, `pnpm db:migrate`)
-- All tables include `userId` column (multi-user ready, hardcoded '1' for now)
+- Owning tables (`items`, `tags`, `pushSubscriptions`, `notificationDeliveries`) have a `userId` column (multi-user ready, hardcoded '1' for now); `schedules`, `itemTags`, `itemMetadata` and `scheduleHistory` do not
 - **Unified `items` table** — single table with `type` column (`task` | `note` | `event`). One `itemTags` junction table, one `itemMetadata` table. `schedules` table attaches to any item for reminder timing and recurrence.
 - **ID prefixes** — `tsk_` (task), `nte_` (note), `evt_` (event), `sch_` (schedule), `shx_` (schedule history)
-- **Thin adapters** — `features/tasks/`, `features/notes/`, `features/events/` are facade layers that delegate to `features/items/` with type filters
+- **Per-type server functions** — `features/tasks/`, `features/notes/`, `features/events/` query the `items` table themselves, filtered by `type`. `features/items/` holds the query helpers they share; it exports no server functions
+- **Dates** are `text`: `items.date` is `YYYY-MM-DD`, timestamps are ISO 8601. "Today" comes from the browser's time zone (`tz` cookie, `src/utils/request-time-zone.ts`)
 
 ## File & Folder Organization
 
 - `src/features/{domain}/` — Feature modules (items, tasks, tags, notes, events, schedules, ai)
-- `src/features/items/` — Shared base layer: unified CRUD for all item types
-- `src/features/tasks/` — Thin adapter over items (type='task' filter)
-- `src/features/notes/` — Thin adapter over items (type='note' filter)
-- `src/features/events/` — Thin adapter over items (type='event' filter)
+- `src/features/items/` — Query helpers and types shared by all item types
 - `src/features/schedules/` — Reminder timing, recurrence (RRULE), push notifications
 - `src/components/` — Shared UI components
-- `src/components/ui/` — Primitive UI components (button, dialog, input, etc.)
+- `src/components/ui/` — Primitive UI components (button, drawer, input, etc.)
 - `src/routes/` — File-based routes (TanStack Router)
 - `src/db/` — Database schema, client, and seed data
 - `src/utils/` — Shared utilities
@@ -88,13 +86,10 @@ export const myFunction = createServerFn({ method: "GET" })
 
 ## Code Style
 
-- Use 2 spaces for indentation
-- Use single quotes for strings
-- Omit semicolons
+- Prettier defaults: 2 spaces, double quotes, semicolons, trailing commas
 - Prefer `const` and `let` over `var`
-- Use arrow functions where possible
-- Use named exports; avoid default exports unless necessary
-- Use PascalCase for components and enums, camelCase for variables and functions
+- Named exports; avoid default exports unless a tool requires one
+- PascalCase for components and types, camelCase for variables and functions
 - Prefer early returns for guard clauses
 - Keep files focused — one server function group per feature
 - Multiple components per file are fine for local/helper components; extract to a separate file when reused elsewhere
@@ -102,9 +97,9 @@ export const myFunction = createServerFn({ method: "GET" })
 ## Styling & Design Tokens
 
 - Use Tailwind CSS for all styling — no inline styles
-- Use utility classes and `tailwind-variants` for component variants
-- Use the `cn` or `twMerge` helpers for class composition
-- Dark mode via `.dark` class selector with OKLCH color theming
+- Use utility classes, with `cva` (class-variance-authority) for component variants
+- Use `cn` from `~/utils/utils` for class composition
+- Dark mode follows `prefers-color-scheme`; colors are OKLCH
 - Responsive design: mobile-first approach
 - **Design tokens**: All colors, spacing, typography, and elevation are defined as CSS custom properties in `src/styles/tokens/`
   - **Primitives** (`primitive.css`): Raw OKLCH palette values
@@ -115,31 +110,30 @@ export const myFunction = createServerFn({ method: "GET" })
 
 ## Testing
 
-- **Unit/Integration**: Vitest + React Testing Library, MSW for network mocking
-- Place unit tests next to the code under test or in `src/tests/`
+- **Unit/Integration**: Vitest + React Testing Library
+- Place unit tests next to the code under test
+- Server functions run against PGlite with the real migrations: see `src/tests/server-harness.ts`
 - **E2E**: Playwright (Chromium, WebKit) — tests live in `e2e/`
-- Run unit: `pnpm test`, E2E: `pnpm test:e2e`, E2E UI: `pnpm test:e2e:ui`
-- Do not use `.only` in tests; the linter will fail the build
-- Mock network requests with MSW where possible
-- Test server functions by mocking the Drizzle client
+- Checks: `pnpm lint`, `pnpm typecheck`, `pnpm test --run`. E2E: `pnpm test:e2e`, E2E UI: `pnpm test:e2e:ui`
+- Do not commit `.only` in tests
 - Dev container (`.devcontainer/`) provides a reproducible environment with Playwright browsers pre-installed
 
 ## Environment & Configuration
 
-- Use `.env.local` for local environment variables
+- See the README for every variable and which scripts load `.env` files
 - Never commit secrets or credentials (especially AI API keys)
-- Server-only env vars in `src/config/env.server.ts` (throws if accessed client-side)
-- Client env vars in `src/config/env.client.ts`
+- Server env vars are validated by `src/config/env.schema.mjs` (shared with `boot.mjs`) and read through `serverEnv` in `src/config/env.server.ts`; an empty string counts as unset
+- Client env vars (`VITE_*`) are in `src/config/env.client.ts` and are fixed at build time
 - Document new environment variables in the README
 
 ## Key Conventions
 
 - All data mutations go through server functions — never call the DB from client code
 - Use Zod for input validation on all server functions
-- **Multi-user ready** — every table has a `userId` column and auth lands in Phase 10. Today the client passes `DEFAULT_USER_ID = '1'` (see each feature's `consts.ts`), but server functions MUST accept `userId` via their Zod input and filter every read/write by it (join through `items.userId` where the table itself doesn't carry one, e.g. `schedules`, `itemTags`). Never hardcode `'1'` inside `server.ts` — it breaks the moment Phase 10 swaps the source of truth for the current user.
-- React Query keys follow the pattern: `{ all: [domain], byType: [domain, type], byId: [domain, id] }`
-- Optimistic updates are the default for mutations affecting UI state
+- **Auth** — production sits behind Cloudflare Access; the app has no login of its own. `src/server.ts` checks the Access token on every request. There is one user: server functions use `DEFAULT_USER_ID` from `src/db/user.ts` and never accept a `userId` from the client.
+- **Scope by user** — filter every read and write by `userId`, joining through `items.userId` where the table has no such column (`schedules`, `itemTags`, `itemMetadata`, `scheduleHistory`).
+- React Query keys follow the pattern in each `consts.ts`: `{ all: [domain], byId: [domain, id], byDate: [domain, "byDate", date] }`
 - Components that need hydration-awareness use `useEffect` state guard
 - Drag-and-drop components use dnd-kit with `useSortable` hook per item
 - **Finishing a (sub)phase** — when you complete a phase or sub-phase from `.github/PLAN.md`, the reply that announces completion MUST include a "How to test" section alongside the summary of changes. Cover: setup (seed / route to open), numbered user actions, expected results, and any cleanup. Keep it scoped to the delta introduced by the phase.
-- **PWA**: The app is a Progressive Web App with a hand-rolled service worker at `public/sw.js` (copied to `.output/public/` during build). It handles `push` / `notificationclick` events and SKIP_WAITING for reload prompts. The `ReloadPrompt` component in `src/components/ReloadPrompt.tsx` registers the SW and shows an update prompt when a new version takes control. The SW is not registered in dev mode.
+- **PWA**: The app is a Progressive Web App with a hand-rolled service worker at `public/sw.js` (copied to `.output/public/` during build). It handles `push` / `notificationclick` events and does not cache assets. The `ReloadPrompt` component in `src/components/ReloadPrompt.tsx` registers the SW (in dev too) and prompts for a reload when `/version.json` reports a newer build id than the running client.

@@ -94,7 +94,7 @@ describe("useCreateNote", () => {
     });
 
     expect(mockedCreateNote).toHaveBeenCalledWith({
-      data: { content: "New note", title: "Title", userId: "1" },
+      data: { content: "New note", title: "Title" },
     });
   });
 
@@ -136,7 +136,7 @@ describe("useUpdateNote", () => {
     });
 
     expect(mockedUpdateNote).toHaveBeenCalledWith({
-      data: { id: "nte_1", content: "Updated content", userId: "1" },
+      data: { id: "nte_1", content: "Updated content" },
     });
   });
 
@@ -176,7 +176,7 @@ describe("useUpdateNote", () => {
     });
 
     expect(mockedUpdateNote).toHaveBeenCalledWith({
-      data: { id: "nte_1", date: null, userId: "1" },
+      data: { id: "nte_1", date: null },
     });
   });
 });
@@ -260,7 +260,7 @@ describe("useDeleteNote", () => {
     });
 
     expect(mockedDeleteNote).toHaveBeenCalledWith({
-      data: { noteId: "nte_1", userId: "1" },
+      data: { noteId: "nte_1" },
     });
   });
 });

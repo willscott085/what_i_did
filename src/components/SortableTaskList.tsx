@@ -65,7 +65,10 @@ export function SortableTaskList({
     () =>
       allTasks
         .filter((t) => !t.dateCompleted)
-        .sort((a, b) => a.sortOrder.localeCompare(b.sortOrder)),
+        // By byte, as the database does. Ties keep the server's order.
+        .sort((a, b) =>
+          a.sortOrder < b.sortOrder ? -1 : a.sortOrder > b.sortOrder ? 1 : 0,
+        ),
     [allTasks],
   );
   const completedTasks = useMemo(
@@ -113,7 +116,9 @@ export function SortableTaskList({
   );
 
   const sensors = useSensors(
-    useSensor(PointerSensor),
+    useSensor(PointerSensor, {
+      activationConstraint: { delay: 200, tolerance: 5 },
+    }),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
     }),

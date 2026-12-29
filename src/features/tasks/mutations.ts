@@ -1,12 +1,13 @@
-import {
-  mutationOptions,
-  useMutation,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
-import { DEFAULT_USER_ID, tasksQueryKeys } from "./consts";
-import { fetchInboxTasksQueryOptions } from "./queries";
+import {
+  findCachedTask,
+  optimisticTaskUpdate,
+  patchTask,
+  relocateTask,
+} from "./cache";
+import { tasksQueryKeys } from "./consts";
 import {
   completeTask,
   createTask,
@@ -15,52 +16,34 @@ import {
   reorderTasks,
   updateTask,
 } from "./server";
-import { CreateTaskInput, Task, UpdateTaskInput } from "./types";
+import { CreateTaskInput, UpdateTaskInput } from "./types";
 
-interface UseReorderTasksProps {
-  onError?: () => void;
-  queryKey?: readonly unknown[];
-}
-export const useReorderTasks = ({
-  onError,
-  queryKey: customQueryKey,
-}: UseReorderTasksProps) => {
+export const useReorderTasks = ({ onError }: { onError?: () => void } = {}) => {
   const queryClient = useQueryClient();
-  const queryKey = customQueryKey ?? fetchInboxTasksQueryOptions().queryKey;
 
   return useMutation({
-    mutationFn: (taskIds: string[]) =>
-      reorderTasks({ data: { taskIds, userId: DEFAULT_USER_ID } }),
+    mutationFn: (taskIds: string[]) => reorderTasks({ data: { taskIds } }),
     onMutate: async (taskIds: string[]) => {
-      await queryClient.cancelQueries({ queryKey });
+      const newKeys = generateNKeysBetween(null, null, taskIds.length);
+      const reorderedIds = new Set(taskIds);
 
-      const prev = queryClient.getQueryData<Task[]>(queryKey);
+      const rollback = await optimisticTaskUpdate(queryClient, (list) => {
+        const tasksById = new Map(list.map((t) => [t.id, t]));
+        // Only the list that was reordered holds every one of these.
+        if (!taskIds.every((id) => tasksById.has(id))) return list;
 
-      if (prev) {
-        const tasksById = new Map(prev.map((t) => [t.id, t]));
-        const newKeys = generateNKeysBetween(null, null, taskIds.length);
-        const reordered = taskIds
-          .map((id, i) => {
-            const task = tasksById.get(id);
-            return task ? { ...task, sortOrder: newKeys[i] } : undefined;
-          })
-          .filter((t): t is Task => t !== undefined);
-
+        const reordered = taskIds.map((id, i) => ({
+          ...tasksById.get(id)!,
+          sortOrder: newKeys[i],
+        }));
         // Preserve tasks not in the reorder set (e.g. completed tasks)
-        const reorderedIds = new Set(taskIds);
-        const untouched = prev.filter((t) => !reorderedIds.has(t.id));
-        queryClient.setQueryData<Task[]>(queryKey, [
-          ...reordered,
-          ...untouched,
-        ]);
-      }
+        return [...reordered, ...list.filter((t) => !reorderedIds.has(t.id))];
+      });
 
-      return { prev };
+      return { rollback };
     },
     onError: (_err, _vars, ctx) => {
-      if (ctx?.prev) {
-        queryClient.setQueryData(queryKey, ctx.prev);
-      }
+      ctx?.rollback();
       onError?.();
     },
     onSettled: () => {
@@ -69,57 +52,11 @@ export const useReorderTasks = ({
   });
 };
 
-interface useUpdateTaskMutationOptionsProps {
-  onError?: () => void;
-}
-export const useUpdateTaskMutationOptions = (
-  props: useUpdateTaskMutationOptionsProps,
-) => {
-  const queryClient = useQueryClient();
-  const inboxKey = fetchInboxTasksQueryOptions().queryKey;
-
-  return mutationOptions({
-    mutationFn: (
-      task: Pick<Task, "id" | "title" | "notes" | "dateCompleted" | "userId">,
-    ) => {
-      return updateTask({ data: task });
-    },
-    onMutate: async (task) => {
-      await queryClient.cancelQueries({
-        queryKey: tasksQueryKeys.all,
-      });
-
-      const prev = queryClient.getQueryData<Task[]>(inboxKey);
-
-      if (prev) {
-        queryClient.setQueryData<Task[]>(
-          inboxKey,
-          prev.map((t) => (t.id === task.id ? { ...t, ...task } : t)),
-        );
-      }
-
-      return { prev };
-    },
-    onError: (_err, _vars, ctx) => {
-      if (ctx?.prev) {
-        queryClient.setQueryData(inboxKey, ctx.prev);
-      }
-      props.onError?.();
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({
-        queryKey: tasksQueryKeys.all,
-      });
-    },
-  });
-};
-
 export const useCreateTask = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (input: CreateTaskInput) =>
-      createTask({ data: { ...input, userId: DEFAULT_USER_ID } }),
+    mutationFn: (input: CreateTaskInput) => createTask({ data: input }),
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: tasksQueryKeys.all });
     },
@@ -130,35 +67,23 @@ export const useUpdateFullTask = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (input: UpdateTaskInput) =>
-      updateTask({ data: { ...input, userId: DEFAULT_USER_ID } }),
+    mutationFn: (input: UpdateTaskInput) => updateTask({ data: input }),
     onMutate: async (input) => {
-      await queryClient.cancelQueries({ queryKey: tasksQueryKeys.all });
+      const { id, tagIds: _, ...patch } = input;
+      const current = findCachedTask(queryClient, id);
+      const next = current && { ...current, ...patch };
+      // A completed task is listed by its completion day, not its start date.
+      const moves = patch.startDate !== undefined && !next?.dateCompleted;
 
-      const inboxKey = fetchInboxTasksQueryOptions().queryKey;
-      const prev = queryClient.getQueryData<Task[]>(inboxKey);
+      const rollback = await optimisticTaskUpdate(queryClient, (list, key) => {
+        const patched = patchTask(list, id, patch);
+        return next && moves ? relocateTask(patched, key, next) : patched;
+      });
 
-      if (prev) {
-        queryClient.setQueryData<Task[]>(
-          inboxKey,
-          prev.map((t) =>
-            t.id === input.id
-              ? {
-                  ...t,
-                  ...input,
-                  tags: t.tags,
-                }
-              : t,
-          ),
-        );
-      }
-
-      return { prev, inboxKey };
+      return { rollback };
     },
     onError: (_err, _vars, ctx) => {
-      if (ctx?.prev) {
-        queryClient.setQueryData(ctx.inboxKey, ctx.prev);
-      }
+      ctx?.rollback();
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: tasksQueryKeys.all });
@@ -180,34 +105,12 @@ export const useMoveTaskToDate = () => {
       dateCompleted?: string | null;
     }) =>
       moveTaskToDate({
-        data: { taskId, date, userId: DEFAULT_USER_ID, dateCompleted },
+        data: { taskId, date, dateCompleted },
       }),
     onMutate: async (vars) => {
       let { dateCompleted } = vars;
       const { taskId, date } = vars;
-      await queryClient.cancelQueries({ queryKey: tasksQueryKeys.all });
-
-      // Snapshot all affected caches for rollback
-      const inboxKey = fetchInboxTasksQueryOptions().queryKey;
-      const prevInbox = queryClient.getQueryData<Task[]>(inboxKey);
-      const prevByDate: { key: readonly unknown[]; data: Task[] }[] = [];
-      queryClient
-        .getQueriesData<Task[]>({ queryKey: ["tasks", "byDate"] })
-        .forEach(([key, data]) => {
-          if (data) prevByDate.push({ key, data });
-        });
-
-      // Find the task in any cache
-      let movedTask: Task | undefined;
-      if (prevInbox) {
-        movedTask = prevInbox.find((t) => t.id === taskId);
-      }
-      if (!movedTask) {
-        for (const { data } of prevByDate) {
-          movedTask = data.find((t) => t.id === taskId);
-          if (movedTask) break;
-        }
-      }
+      const movedTask = findCachedTask(queryClient, taskId);
 
       // Auto-detect dateCompleted when caller doesn't specify it
       if (movedTask?.dateCompleted && dateCompleted === undefined && date) {
@@ -215,62 +118,33 @@ export const useMoveTaskToDate = () => {
         if (date > today) {
           dateCompleted = null;
         } else {
-          dateCompleted = `${date}T00:00:00.000Z`;
+          // Noon in the browser's zone, which is always on that date.
+          dateCompleted = new Date(`${date}T12:00:00`).toISOString();
         }
         // Update the server call payload
         vars.dateCompleted = dateCompleted;
       }
 
-      if (movedTask) {
-        // Remove from source caches
-        if (prevInbox) {
-          queryClient.setQueryData<Task[]>(
-            inboxKey,
-            prevInbox.filter((t) => t.id !== taskId),
-          );
-        }
-        for (const { key, data } of prevByDate) {
-          queryClient.setQueryData<Task[]>(
-            key,
-            data.filter((t) => t.id !== taskId),
-          );
-        }
+      const rollback = await optimisticTaskUpdate(queryClient, (list, key) => {
+        if (!movedTask) return list;
 
-        // Add to target date cache (if it exists)
-        if (date) {
-          const targetKey = ["tasks", "byDate", date] as const;
-          const targetData = queryClient.getQueryData<Task[]>(targetKey);
-          if (targetData) {
-            // Generate a key after the last incomplete task on the target date
-            const incompleteTasks = targetData.filter((t) => !t.dateCompleted);
-            const lastKey =
-              incompleteTasks.length > 0
-                ? incompleteTasks[incompleteTasks.length - 1].sortOrder
-                : null;
-            const newKey = generateKeyBetween(lastKey, null);
+        // Append after the last incomplete task on the target list.
+        const last = list
+          .filter((t) => !t.dateCompleted && t.id !== taskId)
+          .pop();
 
-            queryClient.setQueryData<Task[]>(targetKey, [
-              ...targetData,
-              {
-                ...movedTask,
-                startDate: date,
-                sortOrder: newKey,
-                ...(dateCompleted !== undefined ? { dateCompleted } : {}),
-              },
-            ]);
-          }
-        }
-      }
+        return relocateTask(list, key, {
+          ...movedTask,
+          startDate: date,
+          sortOrder: generateKeyBetween(last?.sortOrder ?? null, null),
+          ...(dateCompleted !== undefined ? { dateCompleted } : {}),
+        });
+      });
 
-      return { prevInbox, inboxKey, prevByDate };
+      return { rollback };
     },
     onError: (_err, _vars, ctx) => {
-      if (ctx?.prevInbox) {
-        queryClient.setQueryData(ctx.inboxKey, ctx.prevInbox);
-      }
-      ctx?.prevByDate.forEach(({ key, data }) => {
-        queryClient.setQueryData(key, data);
-      });
+      ctx?.rollback();
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: tasksQueryKeys.all });
@@ -282,44 +156,16 @@ export const useDeleteTask = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (taskId: string) =>
-      deleteTask({ data: { taskId, userId: DEFAULT_USER_ID } }),
+    mutationFn: (taskId: string) => deleteTask({ data: { taskId } }),
     onMutate: async (taskId) => {
-      await queryClient.cancelQueries({ queryKey: tasksQueryKeys.all });
+      const rollback = await optimisticTaskUpdate(queryClient, (list) =>
+        list.filter((t) => t.id !== taskId),
+      );
 
-      const inboxKey = fetchInboxTasksQueryOptions().queryKey;
-      const prevInbox = queryClient.getQueryData<Task[]>(inboxKey);
-
-      if (prevInbox) {
-        queryClient.setQueryData<Task[]>(
-          inboxKey,
-          prevInbox.filter((t) => t.id !== taskId),
-        );
-      }
-
-      // Also optimistically remove from any cached byDate queries
-      const prevByDate: { key: readonly unknown[]; data: Task[] }[] = [];
-      queryClient
-        .getQueriesData<Task[]>({ queryKey: ["tasks", "byDate"] })
-        .forEach(([key, data]) => {
-          if (data) {
-            prevByDate.push({ key, data });
-            queryClient.setQueryData<Task[]>(
-              key,
-              data.filter((t) => t.id !== taskId),
-            );
-          }
-        });
-
-      return { prevInbox, inboxKey, prevByDate };
+      return { rollback };
     },
     onError: (_err, _vars, ctx) => {
-      if (ctx?.prevInbox) {
-        queryClient.setQueryData(ctx.inboxKey, ctx.prevInbox);
-      }
-      ctx?.prevByDate.forEach(({ key, data }) => {
-        queryClient.setQueryData(key, data);
-      });
+      ctx?.rollback();
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: tasksQueryKeys.all });
@@ -339,35 +185,20 @@ export const useCompleteTask = () => {
       dateCompleted: string | null;
     }) =>
       completeTask({
-        data: { taskId, dateCompleted, userId: DEFAULT_USER_ID },
+        data: { taskId, dateCompleted },
       }),
     onMutate: async ({ taskId, dateCompleted }) => {
-      await queryClient.cancelQueries({ queryKey: tasksQueryKeys.all });
+      // Update in place \u2014 don't re-sort. Keeping the row in its current slot
+      // avoids the clicked checkbox detaching from the DOM mid-interaction
+      // when onSettled triggers a refetch.
+      const rollback = await optimisticTaskUpdate(queryClient, (list) =>
+        patchTask(list, taskId, { dateCompleted }),
+      );
 
-      // Update every cached task list in place \u2014 don't re-sort. Keeping the
-      // row in its current slot avoids the clicked checkbox detaching from
-      // the DOM mid-interaction when onSettled triggers a refetch.
-      const snapshots: Array<[readonly unknown[], Task[]]> = [];
-      const caches = queryClient.getQueriesData<Task[]>({
-        queryKey: tasksQueryKeys.all,
-      });
-      for (const [key, list] of caches) {
-        if (!Array.isArray(list)) continue;
-        snapshots.push([key, list]);
-        queryClient.setQueryData<Task[]>(
-          key,
-          list.map((t) => (t.id === taskId ? { ...t, dateCompleted } : t)),
-        );
-      }
-
-      return { snapshots };
+      return { rollback };
     },
     onError: (_err, _vars, ctx) => {
-      if (ctx?.snapshots) {
-        for (const [key, list] of ctx.snapshots) {
-          queryClient.setQueryData(key, list);
-        }
-      }
+      ctx?.rollback();
     },
     onSettled: () => {
       // Invalidate all task queries

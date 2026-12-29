@@ -1,5 +1,7 @@
 import type { AIProvider } from "./types";
 
+const REQUEST_TIMEOUT_MS = 15_000;
+
 export class XAIProvider implements AIProvider {
   private apiKey: string;
   private baseURL = "https://api.x.ai/v1";
@@ -12,6 +14,7 @@ export class XAIProvider implements AIProvider {
   async generateTitle(content: string): Promise<string> {
     const response = await fetch(`${this.baseURL}/chat/completions`, {
       method: "POST",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${this.apiKey}`,
@@ -50,6 +53,7 @@ export class XAIProvider implements AIProvider {
   async generateKeywords(content: string): Promise<string[]> {
     const response = await fetch(`${this.baseURL}/chat/completions`, {
       method: "POST",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${this.apiKey}`,

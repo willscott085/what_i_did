@@ -1,9 +1,10 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { PlusIcon } from "lucide-react";
 import { useMemo, useSyncExternalStore } from "react";
 import { useAppLayout } from "~/components/AppLayoutContext";
 import { DraggableList } from "~/components/DraggableTaskList";
+import { ListStatus } from "~/components/ListStatus";
 import { NoteItem } from "~/components/NoteItem";
 import { SortableTaskList } from "~/components/SortableTaskList";
 import { TaskItem } from "~/components/TaskItem";
@@ -15,7 +16,6 @@ import {
   useDeleteTask,
   useMoveTaskToDate,
   useReorderTasks,
-  useUpdateTaskMutationOptions,
 } from "~/features/tasks/mutations";
 import { fetchTasksForDateQueryOptions } from "~/features/tasks/queries";
 import { Task } from "~/features/tasks/types";
@@ -36,19 +36,16 @@ export function DayView({
 }: DayViewProps) {
   const dateStr = format(selectedDate, "yyyy-MM-dd");
   const { handleOpenNoteDialog } = useAppLayout();
-  const { data: tasks = [] } = useQuery(fetchTasksForDateQueryOptions(dateStr));
-  const { data: dayNotes = [] } = useQuery(
-    fetchNotesForDateQueryOptions(dateStr),
-  );
+  const tasksQuery = useQuery(fetchTasksForDateQueryOptions(dateStr));
+  const notesQuery = useQuery(fetchNotesForDateQueryOptions(dateStr));
+  const tasks = tasksQuery.data ?? [];
+  const dayNotes = notesQuery.data ?? [];
   const { data: allSchedules = [] } = useQuery(schedulesQueryOptions());
   const itemsWithReminder = useMemo(
     () => new Set(allSchedules.map((s) => s.itemId)),
     [allSchedules],
   );
 
-  const { mutate: updateTask } = useMutation(
-    useUpdateTaskMutationOptions({ onError: () => {} }),
-  );
   const { mutate: moveTaskToDate } = useMoveTaskToDate();
   const { mutate: deleteNoteMutation } = useDeleteNote();
   const { mutate: updateNoteMutation } = useUpdateNote();
@@ -59,10 +56,7 @@ export function DayView({
     () => false,
   );
 
-  const { mutate: reorderTasks } = useReorderTasks({
-    onError: () => {},
-    queryKey: fetchTasksForDateQueryOptions(dateStr).queryKey,
-  });
+  const { mutate: reorderTasks } = useReorderTasks();
   const { mutate: deleteTaskMutation } = useDeleteTask();
 
   function handleEdit(task: Task) {
@@ -93,7 +87,7 @@ export function DayView({
     <div className="flex min-h-full flex-col justify-center">
       <section>
         <header className="flex items-center justify-start gap-2">
-          <h2 className="pl-8 text-lg font-medium">
+          <h2 className="text-lg font-medium lg:pl-8">
             {format(selectedDate, "EEEE, d MMMM yyyy")}
           </h2>
           <Button
@@ -105,6 +99,9 @@ export function DayView({
             <PlusIcon className="size-5" />
           </Button>
         </header>
+        {(!tasksQuery.data || !notesQuery.data) && (
+          <ListStatus queries={[tasksQuery, notesQuery]} />
+        )}
         <div>
           {hydrated ? (
             <SortableTaskList
@@ -122,7 +119,6 @@ export function DayView({
                 <TaskItem
                   key={task.id}
                   task={task}
-                  onUpdate={updateTask}
                   onEdit={handleEdit}
                   onDelete={handleDelete}
                   isDragging={isDragging}
@@ -137,7 +133,6 @@ export function DayView({
                 <TaskItem
                   key={task.id}
                   task={task}
-                  onUpdate={updateTask}
                   onEdit={handleEdit}
                   onDelete={handleDelete}
                   isDragging={isDragging}
@@ -154,7 +149,6 @@ export function DayView({
                 <TaskItem
                   key={task.id}
                   task={task}
-                  onUpdate={updateTask}
                   onEdit={handleEdit}
                   onDelete={handleDelete}
                   isDragging={false}

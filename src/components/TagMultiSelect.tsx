@@ -59,10 +59,10 @@ export function TagMultiSelect({
     const name = filter.trim();
     if (!name) return;
 
-    const newTag = await createNewTag({ name });
-    if (newTag) {
-      onChange([...selectedTagIds, newTag.id]);
-    }
+    // A failure is reported globally; keep the typed name for a retry.
+    const newTag = await createNewTag({ name }).catch(() => null);
+    if (!newTag) return;
+    onChange([...selectedTagIds, newTag.id]);
     setFilter("");
   }
 

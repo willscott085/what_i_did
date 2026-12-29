@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+
+const CHECK_INTERVAL_MS = 5 * 60 * 1000;
 
 const subscribe = () => () => {};
 const getSnapshot = () => true;
@@ -23,23 +25,15 @@ export function ReloadPrompt() {
 }
 
 function ReloadPromptInner() {
-  const [needRefresh, setNeedRefresh] = useState(false);
-  const waitingRef = useRef<ServiceWorker | null>(null);
-  const updateIntervalRef = useRef<ReturnType<typeof setInterval>>(null);
+  const [newBuildId, setNewBuildId] = useState<string | null>(null);
+  const [dismissedId, setDismissedId] = useState<string | null>(null);
 
   useEffect(() => {
     if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
       return;
     }
 
-    let cancelled = false;
-
-    const onWaiting = (registration: ServiceWorkerRegistration) => {
-      if (cancelled) return;
-      if (!registration.waiting) return;
-      waitingRef.current = registration.waiting;
-      setNeedRefresh(true);
-    };
+    let interval: ReturnType<typeof setInterval> | undefined;
 
     const register = async () => {
       try {
@@ -48,24 +42,7 @@ function ReloadPromptInner() {
           updateViaCache: "none",
         });
 
-        if (registration.waiting && navigator.serviceWorker.controller) {
-          onWaiting(registration);
-        }
-
-        registration.addEventListener("updatefound", () => {
-          const installing = registration.installing;
-          if (!installing) return;
-          installing.addEventListener("statechange", () => {
-            if (
-              installing.state === "installed" &&
-              navigator.serviceWorker.controller
-            ) {
-              onWaiting(registration);
-            }
-          });
-        });
-
-        updateIntervalRef.current = setInterval(
+        interval = setInterval(
           () => {
             registration.update().catch(() => {});
           },
@@ -78,47 +55,48 @@ function ReloadPromptInner() {
 
     void register();
 
-    const onControllerChange = () => {
-      if (waitingRef.current) window.location.reload();
-    };
-    navigator.serviceWorker.addEventListener(
-      "controllerchange",
-      onControllerChange,
-    );
+    return () => clearInterval(interval);
+  }, []);
 
+  // `sw.js` rarely changes between deploys, so compare build ids instead.
+  useEffect(() => {
+    async function check() {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const res = await fetch("/version.json", { cache: "no-store" });
+        if (!res.ok) return;
+        const { buildId } = (await res.json()) as { buildId?: string };
+        if (buildId && buildId !== __BUILD_ID__) setNewBuildId(buildId);
+      } catch {
+        // Offline or signed out: try again later.
+      }
+    }
+
+    void check();
+    const interval = setInterval(check, CHECK_INTERVAL_MS);
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
     return () => {
-      cancelled = true;
-      if (updateIntervalRef.current) clearInterval(updateIntervalRef.current);
-      navigator.serviceWorker.removeEventListener(
-        "controllerchange",
-        onControllerChange,
-      );
+      clearInterval(interval);
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
     };
   }, []);
 
-  const activate = () => {
-    const waiting = waitingRef.current;
-    if (!waiting) {
-      window.location.reload();
-      return;
-    }
-    waiting.postMessage({ type: "SKIP_WAITING" });
-  };
-
-  if (!needRefresh) return null;
+  if (!newBuildId || newBuildId === dismissedId) return null;
 
   return (
     <div className="border-border bg-card fixed right-4 bottom-4 z-50 flex items-center gap-3 rounded-lg border p-4 shadow-lg">
       <p className="text-foreground text-sm">A new version is available.</p>
       <button
         className="bg-primary text-primary-foreground rounded-md px-3 py-1.5 text-sm font-medium"
-        onClick={activate}
+        onClick={() => window.location.reload()}
       >
         Reload
       </button>
       <button
         className="text-muted-foreground hover:text-foreground rounded-md px-3 py-1.5 text-sm"
-        onClick={() => setNeedRefresh(false)}
+        onClick={() => setDismissedId(newBuildId)}
       >
         Dismiss
       </button>

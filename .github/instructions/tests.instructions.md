@@ -7,21 +7,21 @@ applyTo: "**/*.test.*"
 ## Framework
 
 - Vitest as test runner, React Testing Library for component tests
-- MSW (Mock Service Worker) for mocking network requests
+- PGlite for tests that need SQL
 
 ## Conventions
 
-- Place test files next to the code under test, or in `src/tests/`
+- Place test files next to the code under test
 - Name test files `{name}.test.ts` or `{name}.test.tsx`
-- Never use `.only` — the linter will fail the build
+- Do not commit `.only`
 - Use `describe` blocks to group related tests
 - Use clear test names: `it('should create a task with valid input')`
 
 ## Testing Server Functions
 
-- Mock the Drizzle client — don't hit the real database
-- Test input validation: verify Zod rejects invalid input
-- Test handler logic: verify correct Drizzle calls are made
+- Use `src/tests/server-harness.ts`: PGlite with the real migrations, never a real database
+- Add `// @vitest-environment node`, `vi.mock("~/db", () => import("~/tests/server-harness"))`, and load functions with `loadServerFns`; see `src/features/schedules/server.test.ts`
+- Test input validation and the rows that result, not the Drizzle calls
 
 ## Testing Components
 

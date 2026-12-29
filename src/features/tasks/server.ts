@@ -14,14 +14,27 @@ import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import z from "zod";
 import { db } from "~/db";
 import { items, itemTags, tags } from "~/db/schema";
-import { itemColumns, rollForwardStaleTasks } from "~/features/items/server";
+import { DEFAULT_USER_ID } from "~/db/user";
+import {
+  checkContentLength,
+  completedOnDate,
+  insertItem,
+  itemColumns,
+  lastSortKey,
+  rollForwardStaleTasks,
+} from "~/features/items/server";
 import { TagSummary } from "~/features/items/types";
+import { getRequestTimeZone } from "~/utils/request-time-zone";
+import { dateInZone } from "~/utils/time-zone";
+import {
+  TEXT_MAX,
+  idString,
+  isoDate,
+  isoDatetime,
+  tagIdList,
+  titleString,
+} from "~/utils/validation";
 import type { Task } from "./types";
-
-const userIdInput = z.object({ userId: z.string().min(1) });
-
-const toLocalDateString = (d: Date) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 // ─── Item → Task mapping ─────────────────────────────────────────────
 
@@ -45,30 +58,18 @@ function toTask(row: Record<string, unknown>): Task {
 
 // ─── List & Fetch ────────────────────────────────────────────────────
 
-export const fetchTasks = createServerFn({ method: "GET" })
-  .inputValidator(userIdInput)
-  .handler(async ({ data }) => {
-    const rows = await db
-      .select(itemColumns)
-      .from(items)
-      .where(and(eq(items.userId, data.userId), eq(items.type, "task")))
-      .orderBy(asc(items.sortOrder));
-    return rows.map(toTask);
-  });
-
-export const fetchInboxTasks = createServerFn({ method: "GET" })
-  .inputValidator(userIdInput)
-  .handler(async ({ data }) => {
-    await rollForwardStaleTasks(data.userId);
-
-    const todayStr = toLocalDateString(new Date());
+export const fetchInboxTasks = createServerFn({ method: "GET" }).handler(
+  async () => {
+    const timeZone = getRequestTimeZone();
+    const todayStr = dateInZone(new Date(), timeZone ?? "UTC");
+    if (timeZone) await rollForwardStaleTasks(DEFAULT_USER_ID, todayStr);
 
     const rows = await db
       .select(itemColumns)
       .from(items)
       .where(
         and(
-          eq(items.userId, data.userId),
+          eq(items.userId, DEFAULT_USER_ID),
           eq(items.type, "task"),
           isNull(items.parentItemId),
           or(isNull(items.date), lte(items.date, todayStr)),
@@ -79,33 +80,17 @@ export const fetchInboxTasks = createServerFn({ method: "GET" })
         sql`CASE WHEN ${items.dateCompleted} IS NOT NULL THEN 1 ELSE 0 END`,
         asc(items.sortOrder),
         asc(items.dateCompleted),
+        asc(items.id),
       );
     return rows.map(toTask);
-  });
-
-export const fetchCompletedTasks = createServerFn({ method: "GET" })
-  .inputValidator(userIdInput)
-  .handler(async ({ data }) => {
-    const rows = await db
-      .select(itemColumns)
-      .from(items)
-      .where(
-        and(
-          eq(items.userId, data.userId),
-          eq(items.type, "task"),
-          isNotNull(items.dateCompleted),
-        ),
-      )
-      .orderBy(asc(items.dateCompleted));
-    return rows.map(toTask);
-  });
+  },
+);
 
 export const completeTask = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      taskId: z.string().min(1),
-      dateCompleted: z.string().or(z.null()),
-      userId: z.string().min(1),
+      taskId: idString,
+      dateCompleted: isoDatetime.or(z.null()),
     }),
   )
   .handler(async ({ data }) => {
@@ -120,7 +105,7 @@ export const completeTask = createServerFn({ method: "POST" })
       .where(
         and(
           eq(items.id, data.taskId),
-          eq(items.userId, data.userId),
+          eq(items.userId, DEFAULT_USER_ID),
           eq(items.type, "task"),
         ),
       )
@@ -144,35 +129,24 @@ export const completeTask = createServerFn({ method: "POST" })
 export const updateTask = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      id: z.string().min(1),
-      title: z.string().min(1).max(255).optional(),
-      notes: z.string().max(1000).or(z.null()).optional(),
-      startDate: z
-        .string()
-        .regex(/^\d{4}-\d{2}-\d{2}$/)
-        .or(z.null())
-        .optional(),
-      dateCompleted: z.string().or(z.null()).optional(),
-      tagIds: z.array(z.string()).optional(),
-      userId: z.string().min(1),
+      id: idString,
+      title: titleString.optional(),
+      notes: z.string().or(z.null()).optional(),
+      startDate: isoDate.or(z.null()).optional(),
+      dateCompleted: isoDatetime.or(z.null()).optional(),
+      tagIds: tagIdList.optional(),
     }),
   )
   .handler(async ({ data }) => {
     console.info(`Updating task ${data.id}...`);
 
-    const {
-      id,
-      userId,
-      tagIds,
-      notes: content,
-      startDate: date,
-      ...rest
-    } = data;
+    const { id, tagIds, notes: content, startDate: date, ...rest } = data;
 
     // Map task field names → item field names
     const updates: Record<string, unknown> = { ...rest };
     if (content !== undefined) updates.content = content;
     if (date !== undefined) updates.date = date;
+    await checkContentLength(id, DEFAULT_USER_ID, content, TEXT_MAX);
 
     const result = await db.transaction(async (tx) => {
       const [itemResult] = await tx
@@ -181,7 +155,7 @@ export const updateTask = createServerFn({ method: "POST" })
         .where(
           and(
             eq(items.id, id),
-            eq(items.userId, userId),
+            eq(items.userId, DEFAULT_USER_ID),
             eq(items.type, "task"),
           ),
         )
@@ -206,8 +180,7 @@ export const updateTask = createServerFn({ method: "POST" })
 export const reorderTasks = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      taskIds: z.array(z.string().min(1)).min(1),
-      userId: z.string().min(1),
+      taskIds: z.array(idString).min(1).max(10_000),
     }),
   )
   .handler(async ({ data }) => {
@@ -223,75 +196,34 @@ export const reorderTasks = createServerFn({ method: "POST" })
     await db.execute(
       sql`UPDATE items SET sort_order = v.sort_order
           FROM (VALUES ${valuesList}) AS v(id, sort_order)
-          WHERE items.id = v.id AND items.user_id = ${data.userId} AND items.type = 'task'`,
+          WHERE items.id = v.id AND items.user_id = ${DEFAULT_USER_ID} AND items.type = 'task'`,
     );
   });
 
 export const createTask = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      title: z.string().min(1).max(255),
-      notes: z.string().max(1000).optional(),
-      startDate: z
-        .string()
-        .regex(/^\d{4}-\d{2}-\d{2}$/)
-        .optional(),
-      parentTaskId: z.string().optional(),
-      tagIds: z.array(z.string()).optional(),
-      userId: z.string().min(1),
+      title: titleString,
+      notes: z.string().max(TEXT_MAX).optional(),
+      startDate: isoDate.optional(),
+      parentTaskId: idString.optional(),
+      tagIds: tagIdList.optional(),
     }),
   )
   .handler(async ({ data }) => {
     console.info("Creating task...");
 
-    const id = `tsk_${crypto.randomUUID()}`;
-    const now = new Date().toISOString();
-
-    const result = await db.transaction(async (tx) => {
-      const dateCondition = data.startDate
-        ? eq(items.date, data.startDate)
-        : isNull(items.date);
-
-      const [maxRow] = await tx
-        .select({ max: sql<string | null>`MAX(${items.sortOrder})` })
-        .from(items)
-        .where(
-          and(
-            eq(items.userId, data.userId),
-            eq(items.type, "task"),
-            isNull(items.parentItemId),
-            isNull(items.dateCompleted),
-            dateCondition,
-          ),
-        );
-
-      const nextSortOrder = generateKeyBetween(maxRow?.max ?? null, null);
-
-      const [itemResult] = await tx
-        .insert(items)
-        .values({
-          id,
-          type: "task",
-          title: data.title,
-          content: data.notes ?? null,
-          date: data.startDate ?? null,
-          dateCompleted: null,
-          parentItemId: data.parentTaskId ?? null,
-          sortOrder: nextSortOrder,
-          userId: data.userId,
-          dateCreated: now,
-          dateUpdated: now,
-        })
-        .returning();
-
-      if (data.tagIds && data.tagIds.length > 0) {
-        await tx
-          .insert(itemTags)
-          .values(data.tagIds.map((tagId) => ({ itemId: id, tagId })));
-      }
-
-      return itemResult;
-    });
+    const result = await db.transaction((tx) =>
+      insertItem(tx, {
+        userId: DEFAULT_USER_ID,
+        type: "task",
+        title: data.title,
+        content: data.notes,
+        date: data.startDate,
+        parentItemId: data.parentTaskId,
+        tagIds: data.tagIds,
+      }),
+    );
 
     // Map raw item → Task shape
     return {
@@ -308,8 +240,7 @@ export const createTask = createServerFn({ method: "POST" })
 export const deleteTask = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      taskId: z.string().min(1),
-      userId: z.string().min(1),
+      taskId: idString,
     }),
   )
   .handler(async ({ data }) => {
@@ -321,7 +252,7 @@ export const deleteTask = createServerFn({ method: "POST" })
         .where(
           and(
             eq(items.parentItemId, data.taskId),
-            eq(items.userId, data.userId),
+            eq(items.userId, DEFAULT_USER_ID),
             eq(items.type, "task"),
           ),
         );
@@ -331,7 +262,7 @@ export const deleteTask = createServerFn({ method: "POST" })
         .where(
           and(
             eq(items.id, data.taskId),
-            eq(items.userId, data.userId),
+            eq(items.userId, DEFAULT_USER_ID),
             eq(items.type, "task"),
           ),
         );
@@ -341,40 +272,19 @@ export const deleteTask = createServerFn({ method: "POST" })
 export const moveTaskToDate = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      taskId: z.string().min(1),
-      date: z
-        .string()
-        .regex(/^\d{4}-\d{2}-\d{2}$/)
-        .or(z.null()),
-      dateCompleted: z.string().or(z.null()).optional(),
-      userId: z.string().min(1),
+      taskId: idString,
+      date: isoDate.or(z.null()),
+      dateCompleted: isoDatetime.or(z.null()).optional(),
     }),
   )
   .handler(async ({ data }) => {
     console.info(`Moving task ${data.taskId} to date ${data.date}...`);
 
-    const dateCondition = data.date
-      ? eq(items.date, data.date)
-      : isNull(items.date);
-
-    const [maxRow] = await db
-      .select({ max: sql<string | null>`MAX(${items.sortOrder})` })
-      .from(items)
-      .where(
-        and(
-          eq(items.userId, data.userId),
-          eq(items.type, "task"),
-          isNull(items.parentItemId),
-          isNull(items.dateCompleted),
-          dateCondition,
-        ),
-      );
-
-    const newKey = generateKeyBetween(maxRow?.max ?? null, null);
+    const lastKey = await lastSortKey(db, DEFAULT_USER_ID, "task", data.date);
 
     const updates: Record<string, unknown> = {
       date: data.date,
-      sortOrder: newKey,
+      sortOrder: generateKeyBetween(lastKey, null),
       dateUpdated: new Date().toISOString(),
     };
     if (data.dateCompleted !== undefined) {
@@ -387,7 +297,7 @@ export const moveTaskToDate = createServerFn({ method: "POST" })
       .where(
         and(
           eq(items.id, data.taskId),
-          eq(items.userId, data.userId),
+          eq(items.userId, DEFAULT_USER_ID),
           eq(items.type, "task"),
         ),
       )
@@ -399,15 +309,14 @@ export const moveTaskToDate = createServerFn({ method: "POST" })
 export const fetchTaskWithRelations = createServerFn({ method: "GET" })
   .inputValidator(
     z.object({
-      taskId: z.string().min(1),
-      userId: z.string().min(1),
+      taskId: idString,
     }),
   )
   .handler(async ({ data }) => {
     const result = await db.query.items.findFirst({
       where: and(
         eq(items.id, data.taskId),
-        eq(items.userId, data.userId),
+        eq(items.userId, DEFAULT_USER_ID),
         eq(items.type, "task"),
       ),
       with: {
@@ -416,7 +325,9 @@ export const fetchTaskWithRelations = createServerFn({ method: "GET" })
             tag: true,
           },
         },
-        subtasks: true,
+        subtasks: {
+          orderBy: (subtask) => [asc(subtask.dateCreated), asc(subtask.id)],
+        },
       },
     });
 
@@ -450,8 +361,7 @@ export const fetchTaskWithRelations = createServerFn({ method: "GET" })
 export const fetchSubtasks = createServerFn({ method: "GET" })
   .inputValidator(
     z.object({
-      parentTaskId: z.string().min(1),
-      userId: z.string().min(1),
+      parentTaskId: idString,
     }),
   )
   .handler(async ({ data }) => {
@@ -461,11 +371,11 @@ export const fetchSubtasks = createServerFn({ method: "GET" })
       .where(
         and(
           eq(items.parentItemId, data.parentTaskId),
-          eq(items.userId, data.userId),
+          eq(items.userId, DEFAULT_USER_ID),
           eq(items.type, "task"),
         ),
       )
-      .orderBy(asc(items.dateCompleted), asc(items.dateCreated));
+      .orderBy(asc(items.dateCompleted), asc(items.dateCreated), asc(items.id));
 
     return rows.map(toTask);
   });
@@ -475,14 +385,13 @@ export const fetchSubtasks = createServerFn({ method: "GET" })
 export const fetchTasksForDate = createServerFn({ method: "GET" })
   .inputValidator(
     z.object({
-      userId: z.string().min(1),
-      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      date: isoDate,
     }),
   )
   .handler(async ({ data }) => {
-    const todayStr = toLocalDateString(new Date());
-    if (data.date === todayStr) {
-      await rollForwardStaleTasks(data.userId);
+    const timeZone = getRequestTimeZone();
+    if (timeZone && data.date === dateInZone(new Date(), timeZone)) {
+      await rollForwardStaleTasks(DEFAULT_USER_ID, data.date);
     }
 
     const rows = await db
@@ -490,14 +399,14 @@ export const fetchTasksForDate = createServerFn({ method: "GET" })
       .from(items)
       .where(
         and(
-          eq(items.userId, data.userId),
+          eq(items.userId, DEFAULT_USER_ID),
           eq(items.type, "task"),
           isNull(items.parentItemId),
           or(
             and(isNull(items.dateCompleted), eq(items.date, data.date)),
             and(
               isNotNull(items.dateCompleted),
-              eq(sql`CAST(${items.dateCompleted} AS date)`, data.date),
+              completedOnDate(data.date, timeZone ?? "UTC"),
             ),
           ),
         ),
@@ -507,19 +416,19 @@ export const fetchTasksForDate = createServerFn({ method: "GET" })
         sql`CASE WHEN ${items.dateCompleted} IS NOT NULL THEN 1 ELSE 0 END`,
         asc(items.sortOrder),
         asc(items.dateCompleted),
+        asc(items.id),
       );
     return rows.map(toTask);
   });
 
-export const fetchBacklogTasks = createServerFn({ method: "GET" })
-  .inputValidator(userIdInput)
-  .handler(async ({ data }) => {
+export const fetchBacklogTasks = createServerFn({ method: "GET" }).handler(
+  async () => {
     const rows = await db
       .select(itemColumns)
       .from(items)
       .where(
         and(
-          eq(items.userId, data.userId),
+          eq(items.userId, DEFAULT_USER_ID),
           eq(items.type, "task"),
           isNull(items.parentItemId),
           isNull(items.date),
@@ -530,22 +439,23 @@ export const fetchBacklogTasks = createServerFn({ method: "GET" })
         sql`CASE WHEN ${items.dateCompleted} IS NOT NULL THEN 1 ELSE 0 END`,
         asc(items.sortOrder),
         asc(items.dateCompleted),
+        asc(items.id),
       );
     return rows.map(toTask);
-  });
+  },
+);
 
 export const fetchTasksByTag = createServerFn({ method: "GET" })
   .inputValidator(
     z.object({
-      userId: z.string().min(1),
-      tagId: z.string().min(1),
+      tagId: idString,
     }),
   )
   .handler(async ({ data }) => {
     const [tag] = await db
       .select({ name: tags.name, description: tags.description })
       .from(tags)
-      .where(and(eq(tags.id, data.tagId), eq(tags.userId, data.userId)));
+      .where(and(eq(tags.id, data.tagId), eq(tags.userId, DEFAULT_USER_ID)));
 
     const rows = await db
       .select(itemColumns)
@@ -553,7 +463,7 @@ export const fetchTasksByTag = createServerFn({ method: "GET" })
       .innerJoin(itemTags, eq(itemTags.itemId, items.id))
       .where(
         and(
-          eq(items.userId, data.userId),
+          eq(items.userId, DEFAULT_USER_ID),
           eq(items.type, "task"),
           eq(itemTags.tagId, data.tagId),
           isNull(items.parentItemId),
@@ -563,6 +473,7 @@ export const fetchTasksByTag = createServerFn({ method: "GET" })
         sql`CASE WHEN ${items.dateCompleted} IS NOT NULL THEN 1 ELSE 0 END`,
         asc(items.sortOrder),
         asc(items.dateCompleted),
+        asc(items.id),
       );
 
     return { tag: tag ?? null, tasks: rows.map(toTask) };

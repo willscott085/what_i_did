@@ -1,47 +1,30 @@
 import { createServerFn } from "@tanstack/react-start";
-import { alias } from "drizzle-orm/pg-core";
-import { and, asc, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
-import { generateKeyBetween } from "fractional-indexing";
-import { RRule } from "rrule";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import z from "zod";
 import { db } from "~/db";
 import {
   items,
-  itemTags,
   pushSubscriptions,
   schedules,
   scheduleHistory,
 } from "~/db/schema";
+import { DEFAULT_USER_ID } from "~/db/user";
+import { checkContentLength, insertItem } from "~/features/items/server";
+import { getRequestTimeZone } from "~/utils/request-time-zone";
+import { dateInZone, instantInZone } from "~/utils/time-zone";
+import {
+  TEXT_MAX,
+  NOTE_CONTENT_MAX,
+  idString,
+  isoDate,
+  isoDatetime,
+  tagIdList,
+  titleString,
+} from "~/utils/validation";
 import { SNOOZE_DURATIONS, type SnoozeDuration } from "./consts";
-import { getNextOccurrence } from "./recurrence";
-import type { Schedule, ScheduleHistoryEntry, ScheduleWithItem } from "./types";
-
-// Boot the server-side scheduler once per Node process.
-// `import.meta.env.SSR` is statically `false` in client builds, so Vite
-// dead-code-eliminates this entire branch and never follows `scheduler.ts`
-// (which pulls in `web-push` and `postgres`) into the browser bundle.
-if (import.meta.env.SSR && process.env.NODE_ENV !== "test") {
-  console.info("[scheduler] Booting via server.ts module load");
-  void import("./start-scheduler")
-    .then((m) => m.bootScheduler())
-    .catch((err) => console.error("[scheduler] Boot failed:", err));
-}
-
-const isoDatetime = z.string().refine((v) => !isNaN(Date.parse(v)), {
-  message: "Must be a valid ISO-8601 datetime",
-});
-
-const rruleString = z.string().refine(
-  (v) => {
-    try {
-      RRule.fromString(v);
-      return true;
-    } catch {
-      return false;
-    }
-  },
-  { message: "Must be a valid RRULE string" },
-);
+import { getNextOccurrence, reanchor } from "./recurrence";
+import type { Schedule, ScheduleWithItem } from "./types";
+import { pushEndpoint, rruleString } from "./validation";
 
 // ─── Helpers ─────────────────────────────────────────────────────────
 
@@ -59,12 +42,13 @@ function toSchedule(r: typeof schedules.$inferSelect): Schedule {
   };
 }
 
-function computeSnoozedUntil(duration: SnoozeDuration): string {
+function computeSnoozedUntil(
+  duration: SnoozeDuration,
+  timeZone: string,
+): string {
   if (duration === "tomorrow9am") {
-    const tomorrow = new Date();
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    tomorrow.setHours(9, 0, 0, 0);
-    return tomorrow.toISOString();
+    const today = dateInZone(new Date(), timeZone);
+    return instantInZone(today, timeZone, { days: 1, hour: 9 }).toISOString();
   }
   const ms = SNOOZE_DURATIONS[duration] as number;
   return new Date(Date.now() + ms).toISOString();
@@ -74,76 +58,40 @@ const effectiveFireTime = sql`COALESCE(${schedules.snoozedUntil}, ${schedules.re
 
 // ─── Fetch ───────────────────────────────────────────────────────────
 
-export const fetchSchedules = createServerFn({ method: "GET" })
-  .inputValidator(z.object({ userId: z.string().min(1) }))
-  .handler(async ({ data }) => {
+export const fetchSchedules = createServerFn({ method: "GET" }).handler(
+  async () => {
     const results = await db
       .select({
         schedule: schedules,
         itemTitle: items.title,
+        itemContent: items.content,
         itemType: items.type,
       })
       .from(schedules)
       .innerJoin(items, eq(items.id, schedules.itemId))
       .where(
         and(
-          eq(items.userId, data.userId),
+          eq(items.userId, DEFAULT_USER_ID),
           inArray(schedules.status, ["active", "snoozed"]),
         ),
       )
-      .orderBy(asc(effectiveFireTime));
+      .orderBy(asc(effectiveFireTime), asc(schedules.id));
 
     return results.map(
       (r): ScheduleWithItem => ({
         ...toSchedule(r.schedule),
         itemTitle: r.itemTitle,
+        itemContent: r.itemContent,
         itemType: r.itemType,
       }),
     );
-  });
-
-export const fetchUpcomingSchedules = createServerFn({ method: "GET" })
-  .inputValidator(
-    z.object({
-      userId: z.string().min(1),
-      limit: z.number().int().min(1).max(100).default(20),
-    }),
-  )
-  .handler(async ({ data }) => {
-    const now = new Date().toISOString();
-
-    const results = await db
-      .select({
-        schedule: schedules,
-        itemTitle: items.title,
-        itemType: items.type,
-      })
-      .from(schedules)
-      .innerJoin(items, eq(items.id, schedules.itemId))
-      .where(
-        and(
-          eq(items.userId, data.userId),
-          inArray(schedules.status, ["active", "snoozed"]),
-          gt(effectiveFireTime, now),
-        ),
-      )
-      .orderBy(asc(effectiveFireTime))
-      .limit(data.limit);
-
-    return results.map(
-      (r): ScheduleWithItem => ({
-        ...toSchedule(r.schedule),
-        itemTitle: r.itemTitle,
-        itemType: r.itemType,
-      }),
-    );
-  });
+  },
+);
 
 export const fetchSchedulesForItem = createServerFn({ method: "GET" })
   .inputValidator(
     z.object({
-      itemId: z.string().min(1),
-      userId: z.string().min(1),
+      itemId: idString,
     }),
   )
   .handler(async ({ data }) => {
@@ -160,33 +108,13 @@ export const fetchSchedulesForItem = createServerFn({ method: "GET" })
       .where(
         and(
           eq(schedules.itemId, data.itemId),
-          eq(items.userId, data.userId),
+          eq(items.userId, DEFAULT_USER_ID),
           inArray(schedules.status, ["active", "snoozed"]),
         ),
       )
-      .orderBy(asc(effectiveFireTime));
+      .orderBy(asc(effectiveFireTime), asc(schedules.id));
 
     return results.map((r) => toSchedule(r.schedules));
-  });
-
-export const fetchSchedule = createServerFn({ method: "GET" })
-  .inputValidator(
-    z.object({
-      scheduleId: z.string().min(1),
-      userId: z.string().min(1),
-    }),
-  )
-  .handler(async ({ data }) => {
-    const [result] = await db
-      .select()
-      .from(schedules)
-      .innerJoin(items, eq(items.id, schedules.itemId))
-      .where(
-        and(eq(schedules.id, data.scheduleId), eq(items.userId, data.userId)),
-      );
-
-    if (!result) return null;
-    return toSchedule(result.schedules);
   });
 
 // ─── Create ──────────────────────────────────────────────────────────
@@ -194,11 +122,10 @@ export const fetchSchedule = createServerFn({ method: "GET" })
 export const createSchedule = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      itemId: z.string().min(1),
+      itemId: idString,
       reminderTime: isoDatetime,
       rrule: rruleString.optional(),
       cloneOnFire: z.boolean().optional(),
-      userId: z.string().min(1),
     }),
   )
   .handler(async ({ data }) => {
@@ -210,7 +137,7 @@ export const createSchedule = createServerFn({ method: "POST" })
     const [owned] = await db
       .select({ id: items.id })
       .from(items)
-      .where(and(eq(items.id, data.itemId), eq(items.userId, data.userId)));
+      .where(and(eq(items.id, data.itemId), eq(items.userId, DEFAULT_USER_ID)));
 
     if (!owned) throw new Error("Item not found");
 
@@ -220,6 +147,8 @@ export const createSchedule = createServerFn({ method: "POST" })
         id,
         itemId: data.itemId,
         reminderTime: data.reminderTime,
+        anchorTime: data.reminderTime,
+        timeZone: getRequestTimeZone(),
         rrule: data.rrule ?? null,
         snoozedUntil: null,
         cloneOnFire: data.cloneOnFire ?? false,
@@ -237,33 +166,135 @@ export const createSchedule = createServerFn({ method: "POST" })
 export const updateSchedule = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      id: z.string().min(1),
+      id: idString,
       reminderTime: isoDatetime.optional(),
-      rrule: rruleString.or(z.null()).optional(),
+      // Checked in the handler, and only when it changes.
+      rrule: z.string().max(1000).or(z.null()).optional(),
       cloneOnFire: z.boolean().optional(),
-      userId: z.string().min(1),
     }),
   )
   .handler(async ({ data }) => {
     console.info(`Updating schedule ${data.id}...`);
-    const { id, userId, ...updates } = data;
+    const { id, ...updates } = data;
 
     // Verify the schedule belongs to the user
-    const [owned] = await db
-      .select({ id: schedules.id })
+    const [current] = await db
+      .select({
+        reminderTime: schedules.reminderTime,
+        anchorTime: schedules.anchorTime,
+        rrule: schedules.rrule,
+        timeZone: schedules.timeZone,
+      })
       .from(schedules)
       .innerJoin(items, eq(items.id, schedules.itemId))
-      .where(and(eq(schedules.id, id), eq(items.userId, userId)));
+      .where(and(eq(schedules.id, id), eq(items.userId, DEFAULT_USER_ID)));
 
-    if (!owned) return null;
+    if (!current) return null;
+
+    const timeChanged = updates.reminderTime !== undefined;
+    const ruleChanged =
+      updates.rrule !== undefined && updates.rrule !== current.rrule;
+    if (ruleChanged) rruleString.nullable().parse(updates.rrule);
+
+    // A new time restarts the series in the browser's zone. A new rule keeps
+    // the series' time of day, so it also keeps the schedule's zone.
+    const series = timeChanged
+      ? {
+          anchorTime: updates.reminderTime,
+          timeZone: getRequestTimeZone() ?? current.timeZone,
+        }
+      : ruleChanged && {
+          anchorTime: reanchor(
+            updates.rrule ?? current.rrule!,
+            {
+              anchorTime: current.anchorTime ?? current.reminderTime,
+              timeZone: current.timeZone,
+            },
+            current.reminderTime,
+          ),
+          timeZone: current.timeZone ?? getRequestTimeZone(),
+        };
 
     const [result] = await db
       .update(schedules)
-      .set({ ...updates, dateUpdated: new Date().toISOString() })
+      .set({
+        ...updates,
+        ...(timeChanged && { status: "active", snoozedUntil: null }),
+        ...series,
+        dateUpdated: new Date().toISOString(),
+      })
       .where(eq(schedules.id, id))
       .returning();
 
     return result ? toSchedule(result) : null;
+  });
+
+/** Give schedules created before time zones were stored the browser's zone. */
+export const fillScheduleTimeZones = createServerFn({ method: "POST" }).handler(
+  async () => {
+    const timeZone = getRequestTimeZone();
+    if (!timeZone) return;
+
+    await db
+      .update(schedules)
+      .set({ timeZone })
+      .where(
+        and(
+          isNull(schedules.timeZone),
+          inArray(
+            schedules.itemId,
+            db
+              .select({ id: items.id })
+              .from(items)
+              .where(eq(items.userId, DEFAULT_USER_ID)),
+          ),
+        ),
+      );
+  },
+);
+
+export const updateReminderItem = createServerFn({ method: "POST" })
+  .inputValidator(
+    z.object({
+      itemId: idString,
+      title: titleString.optional(),
+      // Limits depend on the item type, so the handler checks them.
+      content: z.string().or(z.null()).optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    console.info(`Updating reminder item ${data.itemId}...`);
+    const { itemId, ...updates } = data;
+    const owned = and(eq(items.id, itemId), eq(items.userId, DEFAULT_USER_ID));
+
+    const [item] = await db
+      .select({ type: items.type })
+      .from(items)
+      .where(owned);
+
+    if (!item) throw new Error("Item not found");
+
+    if (item.type === "note") {
+      if (updates.content === null || updates.content === "") {
+        throw new Error("Note content cannot be empty");
+      }
+    }
+    await checkContentLength(
+      itemId,
+      DEFAULT_USER_ID,
+      updates.content,
+      item.type === "note" ? NOTE_CONTENT_MAX : TEXT_MAX,
+    );
+
+    const [result] = await db
+      .update(items)
+      .set({ ...updates, dateUpdated: new Date().toISOString() })
+      .where(owned)
+      .returning({ id: items.id });
+
+    if (!result) throw new Error("Item not found");
+
+    return result;
   });
 
 // ─── Delete ──────────────────────────────────────────────────────────
@@ -271,8 +302,7 @@ export const updateSchedule = createServerFn({ method: "POST" })
 export const deleteSchedule = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      scheduleId: z.string().min(1),
-      userId: z.string().min(1),
+      scheduleId: idString,
     }),
   )
   .handler(async ({ data }) => {
@@ -284,7 +314,10 @@ export const deleteSchedule = createServerFn({ method: "POST" })
       .from(schedules)
       .innerJoin(items, eq(items.id, schedules.itemId))
       .where(
-        and(eq(schedules.id, data.scheduleId), eq(items.userId, data.userId)),
+        and(
+          eq(schedules.id, data.scheduleId),
+          eq(items.userId, DEFAULT_USER_ID),
+        ),
       );
 
     if (!owned) return;
@@ -297,13 +330,15 @@ export const deleteSchedule = createServerFn({ method: "POST" })
 export const snoozeSchedule = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      scheduleId: z.string().min(1),
+      scheduleId: idString,
       duration: z.enum(["5m", "15m", "1h", "tomorrow9am"]),
-      userId: z.string().min(1),
     }),
   )
   .handler(async ({ data }) => {
-    const snoozedUntil = computeSnoozedUntil(data.duration);
+    const snoozedUntil = computeSnoozedUntil(
+      data.duration,
+      getRequestTimeZone() ?? "UTC",
+    );
     const now = new Date().toISOString();
     console.info(
       `Snoozing schedule ${data.scheduleId} until ${snoozedUntil}...`,
@@ -315,7 +350,10 @@ export const snoozeSchedule = createServerFn({ method: "POST" })
       .from(schedules)
       .innerJoin(items, eq(items.id, schedules.itemId))
       .where(
-        and(eq(schedules.id, data.scheduleId), eq(items.userId, data.userId)),
+        and(
+          eq(schedules.id, data.scheduleId),
+          eq(items.userId, DEFAULT_USER_ID),
+        ),
       );
 
     if (!owned) return null;
@@ -342,8 +380,7 @@ export const snoozeSchedule = createServerFn({ method: "POST" })
 export const dismissSchedule = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      scheduleId: z.string().min(1),
-      userId: z.string().min(1),
+      scheduleId: idString,
     }),
   )
   .handler(async ({ data }) => {
@@ -356,19 +393,30 @@ export const dismissSchedule = createServerFn({ method: "POST" })
       .from(schedules)
       .innerJoin(items, eq(items.id, schedules.itemId))
       .where(
-        and(eq(schedules.id, data.scheduleId), eq(items.userId, data.userId)),
+        and(
+          eq(schedules.id, data.scheduleId),
+          eq(items.userId, DEFAULT_USER_ID),
+        ),
       );
 
     if (!current) return null;
 
-    const userOwnsSchedule = sql`EXISTS (SELECT 1 FROM ${items} WHERE ${items.id} = ${schedules.itemId} AND ${items.userId} = ${data.userId})`;
+    const userOwnsSchedule = sql`EXISTS (SELECT 1 FROM ${items} WHERE ${items.id} = ${schedules.itemId} AND ${items.userId} = ${DEFAULT_USER_ID})`;
 
     // Recurring: advance to next occurrence
     if (current.schedule.rrule) {
       const afterDate = new Date(
         Math.max(Date.parse(current.schedule.reminderTime), Date.now()),
       );
-      const nextDate = getNextOccurrence(current.schedule.rrule, afterDate);
+      const nextDate = getNextOccurrence(
+        current.schedule.rrule,
+        {
+          anchorTime:
+            current.schedule.anchorTime ?? current.schedule.reminderTime,
+          timeZone: current.schedule.timeZone,
+        },
+        afterDate,
+      );
       if (nextDate) {
         const result = await db.transaction(async (tx) => {
           const [updated] = await tx
@@ -427,94 +475,44 @@ export const dismissSchedule = createServerFn({ method: "POST" })
     return result ? toSchedule(result) : null;
   });
 
-// ─── Fire ────────────────────────────────────────────────────────────
-
-export const fireSchedule = createServerFn({ method: "POST" })
-  .inputValidator(
-    z.object({
-      scheduleId: z.string().min(1),
-      userId: z.string().min(1),
-    }),
-  )
-  .handler(async ({ data }) => {
-    // Dynamic import so tanstack-start can strip the impl (and its `db` use)
-    // from the client bundle. A static top-level import would defeat the
-    // tree-shaking that keeps `postgres` out of the browser build.
-    const { fireScheduleImpl } = await import("./fire-impl");
-    return fireScheduleImpl(data.scheduleId, data.userId);
-  });
-
 // ─── Convenience: Create Event + Schedule ────────────────────────────
 
 export const createEventWithSchedule = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      title: z.string().min(1).max(255),
-      content: z.string().max(1000).optional(),
-      date: z
-        .string()
-        .regex(/^\d{4}-\d{2}-\d{2}$/)
-        .optional(),
-      tagIds: z.array(z.string()).optional(),
+      title: titleString,
+      content: z.string().max(TEXT_MAX).optional(),
+      date: isoDate.optional(),
+      tagIds: tagIdList.optional(),
       reminderTime: isoDatetime,
       rrule: rruleString.optional(),
       cloneOnFire: z.boolean().optional(),
-      userId: z.string().min(1),
     }),
   )
   .handler(async ({ data }) => {
-    const eventId = `evt_${crypto.randomUUID()}`;
     const scheduleId = `sch_${crypto.randomUUID()}`;
     const now = new Date().toISOString();
-    console.info(
-      `Creating event+schedule "${data.title}" (${eventId}, ${scheduleId})...`,
-    );
+    console.info(`Creating event+schedule ${scheduleId}...`);
 
     const result = await db.transaction(async (tx) => {
-      // Create event item
-      const [maxRow] = await tx
-        .select({ max: sql<string | null>`MAX(${items.sortOrder})` })
-        .from(items)
-        .where(
-          and(
-            eq(items.userId, data.userId),
-            eq(items.type, "event"),
-            data.date ? eq(items.date, data.date) : isNull(items.date),
-          ),
-        );
-
-      const nextSortOrder = generateKeyBetween(maxRow?.max ?? null, null);
-
-      const [eventResult] = await tx
-        .insert(items)
-        .values({
-          id: eventId,
-          type: "event",
-          title: data.title,
-          content: data.content ?? null,
-          date: data.date ?? null,
-          dateCompleted: null,
-          parentItemId: null,
-          sortOrder: nextSortOrder,
-          userId: data.userId,
-          dateCreated: now,
-          dateUpdated: now,
-        })
-        .returning();
-
-      if (data.tagIds && data.tagIds.length > 0) {
-        await tx
-          .insert(itemTags)
-          .values(data.tagIds.map((tagId) => ({ itemId: eventId, tagId })));
-      }
+      const eventResult = await insertItem(tx, {
+        userId: DEFAULT_USER_ID,
+        type: "event",
+        title: data.title,
+        content: data.content,
+        date: data.date,
+        tagIds: data.tagIds,
+      });
 
       // Create schedule
       const [scheduleResult] = await tx
         .insert(schedules)
         .values({
           id: scheduleId,
-          itemId: eventId,
+          itemId: eventResult.id,
           reminderTime: data.reminderTime,
+          anchorTime: data.reminderTime,
+          timeZone: getRequestTimeZone(),
           rrule: data.rrule ?? null,
           snoozedUntil: null,
           cloneOnFire: data.cloneOnFire ?? false,
@@ -530,64 +528,14 @@ export const createEventWithSchedule = createServerFn({ method: "POST" })
     return result;
   });
 
-// ─── Schedule History ────────────────────────────────────────────────
-
-export const fetchScheduleHistory = createServerFn({ method: "GET" })
-  .inputValidator(
-    z.object({
-      userId: z.string().min(1),
-      limit: z.number().int().min(1).max(100).default(50),
-      offset: z.number().int().min(0).default(0),
-    }),
-  )
-  .handler(async ({ data }) => {
-    const createdItems = alias(items, "created_items");
-
-    const results = await db
-      .select({
-        history: scheduleHistory,
-        itemTitle: items.title,
-        createdItemTitle: createdItems.title,
-      })
-      .from(scheduleHistory)
-      .innerJoin(schedules, eq(schedules.id, scheduleHistory.scheduleId))
-      .innerJoin(items, eq(items.id, schedules.itemId))
-      .leftJoin(
-        createdItems,
-        eq(createdItems.id, scheduleHistory.createdItemId),
-      )
-      .where(
-        and(
-          eq(items.userId, data.userId),
-          inArray(scheduleHistory.action, ["task_created", "dismissed"]),
-        ),
-      )
-      .orderBy(desc(scheduleHistory.firedAt))
-      .limit(data.limit)
-      .offset(data.offset);
-
-    return results.map(
-      (r): ScheduleHistoryEntry => ({
-        id: r.history.id,
-        scheduleId: r.history.scheduleId,
-        firedAt: r.history.firedAt,
-        action: r.history.action as ScheduleHistoryEntry["action"],
-        createdItemId: r.history.createdItemId,
-        itemTitle: r.itemTitle,
-        createdItemTitle: r.createdItemTitle,
-      }),
-    );
-  });
-
 // ─── Push Subscriptions ──────────────────────────────────────────────
 
 export const subscribePush = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      endpoint: z.string().min(1),
-      p256dh: z.string().min(1),
-      auth: z.string().min(1),
-      userId: z.string().min(1),
+      endpoint: pushEndpoint,
+      p256dh: z.string().min(1).max(255),
+      auth: z.string().min(1).max(255),
     }),
   )
   .handler(async ({ data }) => {
@@ -601,7 +549,7 @@ export const subscribePush = createServerFn({ method: "POST" })
       .insert(pushSubscriptions)
       .values({
         id,
-        userId: data.userId,
+        userId: DEFAULT_USER_ID,
         endpoint: data.endpoint,
         p256dh: data.p256dh,
         auth: data.auth,
@@ -610,7 +558,7 @@ export const subscribePush = createServerFn({ method: "POST" })
       .onConflictDoUpdate({
         target: pushSubscriptions.endpoint,
         set: {
-          userId: data.userId,
+          userId: DEFAULT_USER_ID,
           p256dh: data.p256dh,
           auth: data.auth,
         },
@@ -623,8 +571,7 @@ export const subscribePush = createServerFn({ method: "POST" })
 export const unsubscribePush = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      endpoint: z.string().min(1),
-      userId: z.string().min(1),
+      endpoint: z.string().min(1).max(4096),
     }),
   )
   .handler(async ({ data }) => {
@@ -633,7 +580,7 @@ export const unsubscribePush = createServerFn({ method: "POST" })
       .where(
         and(
           eq(pushSubscriptions.endpoint, data.endpoint),
-          eq(pushSubscriptions.userId, data.userId),
+          eq(pushSubscriptions.userId, DEFAULT_USER_ID),
         ),
       );
   });

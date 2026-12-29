@@ -1,5 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
-import { DEFAULT_USER_ID, notesQueryKeys } from "./consts";
+import { notesQueryKeys } from "./consts";
 import {
   fetchNote,
   fetchNotes,
@@ -11,34 +11,30 @@ import {
 export const fetchNotesQueryOptions = (page = 1) =>
   queryOptions({
     queryKey: notesQueryKeys.paginated(page),
-    queryFn: () =>
-      fetchNotes({ data: { userId: DEFAULT_USER_ID, page, limit: 50 } }),
+    queryFn: () => fetchNotes({ data: { page, limit: 50 } }),
   });
 
 export const fetchNotesForDateQueryOptions = (date: string) =>
   queryOptions({
     queryKey: notesQueryKeys.byDate(date),
-    queryFn: () =>
-      fetchNotesForDate({ data: { userId: DEFAULT_USER_ID, date } }),
+    queryFn: () => fetchNotesForDate({ data: { date } }),
   });
 
 export const fetchNotesByTagQueryOptions = (tagId: string) =>
   queryOptions({
     queryKey: notesQueryKeys.byTag(tagId),
-    queryFn: () =>
-      fetchNotesByTag({ data: { userId: DEFAULT_USER_ID, tagId } }),
+    queryFn: () => fetchNotesByTag({ data: { tagId } }),
   });
 
 export const fetchNoteQueryOptions = (noteId: string) =>
   queryOptions({
     queryKey: notesQueryKeys.byId(noteId),
-    queryFn: () => fetchNote({ data: { noteId, userId: DEFAULT_USER_ID } }),
+    queryFn: () => fetchNote({ data: { noteId } }),
   });
 
 export const searchNotesQueryOptions = (query: string, tagIds?: string[]) =>
   queryOptions({
     queryKey: notesQueryKeys.search(query, tagIds),
-    queryFn: () =>
-      searchNotes({ data: { userId: DEFAULT_USER_ID, query, tagIds } }),
+    queryFn: () => searchNotes({ data: { query, tagIds } }),
     enabled: query.length > 0,
   });

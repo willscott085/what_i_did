@@ -25,17 +25,7 @@ export function PushPermissionBanner() {
       setStatus("unconfigured");
       return;
     }
-    const perm = getNotificationPermission();
-    setStatus(perm);
-    // If permission is already granted, the browser may still lack a push
-    // subscription (fresh install, cleared storage, server DB wiped, SW
-    // reinstalled, etc.). Quietly re-run the subscribe flow so the endpoint
-    // lands in the server DB without requiring another user click.
-    if (perm === "granted") {
-      void ensurePushSubscription().catch((err) => {
-        console.warn("[push] background resubscribe failed:", err);
-      });
-    }
+    setStatus(getNotificationPermission());
   }, []);
 
   async function handleEnable() {

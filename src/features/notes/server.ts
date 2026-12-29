@@ -1,10 +1,17 @@
 import { createServerFn } from "@tanstack/react-start";
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
-import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import z from "zod";
 import { db } from "~/db";
 import { items, itemTags, itemMetadata } from "~/db/schema";
+import { DEFAULT_USER_ID } from "~/db/user";
+import { checkContentLength, insertItem } from "~/features/items/server";
 import { TagSummary } from "~/features/items/types";
+import {
+  NOTE_CONTENT_MAX,
+  idString,
+  isoDate,
+  tagIdList,
+} from "~/utils/validation";
 
 const noteColumns = {
   id: items.id,
@@ -27,7 +34,6 @@ const noteColumns = {
 export const fetchNotes = createServerFn({ method: "GET" })
   .inputValidator(
     z.object({
-      userId: z.string().min(1),
       page: z.number().int().min(1).default(1),
       limit: z.number().int().min(1).max(100).default(50),
     }),
@@ -38,15 +44,15 @@ export const fetchNotes = createServerFn({ method: "GET" })
     const [countResult] = await db
       .select({ count: sql<number>`COUNT(*)` })
       .from(items)
-      .where(and(eq(items.userId, data.userId), eq(items.type, "note")));
+      .where(and(eq(items.userId, DEFAULT_USER_ID), eq(items.type, "note")));
 
     const total = Number(countResult?.count ?? 0);
 
     const noteList = await db
       .select(noteColumns)
       .from(items)
-      .where(and(eq(items.userId, data.userId), eq(items.type, "note")))
-      .orderBy(desc(items.dateUpdated))
+      .where(and(eq(items.userId, DEFAULT_USER_ID), eq(items.type, "note")))
+      .orderBy(desc(items.dateUpdated), asc(items.id))
       .limit(data.limit)
       .offset(offset);
 
@@ -61,8 +67,7 @@ export const fetchNotes = createServerFn({ method: "GET" })
 export const fetchNotesForDate = createServerFn({ method: "GET" })
   .inputValidator(
     z.object({
-      userId: z.string().min(1),
-      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      date: isoDate,
     }),
   )
   .handler(async ({ data }) => {
@@ -71,19 +76,18 @@ export const fetchNotesForDate = createServerFn({ method: "GET" })
       .from(items)
       .where(
         and(
-          eq(items.userId, data.userId),
+          eq(items.userId, DEFAULT_USER_ID),
           eq(items.type, "note"),
           eq(items.date, data.date),
         ),
       )
-      .orderBy(asc(items.sortOrder));
+      .orderBy(asc(items.sortOrder), asc(items.id));
   });
 
 export const fetchNotesByTag = createServerFn({ method: "GET" })
   .inputValidator(
     z.object({
-      userId: z.string().min(1),
-      tagId: z.string().min(1),
+      tagId: idString,
     }),
   )
   .handler(async ({ data }) => {
@@ -93,26 +97,25 @@ export const fetchNotesByTag = createServerFn({ method: "GET" })
       .innerJoin(itemTags, eq(itemTags.itemId, items.id))
       .where(
         and(
-          eq(items.userId, data.userId),
+          eq(items.userId, DEFAULT_USER_ID),
           eq(items.type, "note"),
           eq(itemTags.tagId, data.tagId),
         ),
       )
-      .orderBy(desc(items.dateUpdated));
+      .orderBy(desc(items.dateUpdated), asc(items.id));
   });
 
 export const fetchNote = createServerFn({ method: "GET" })
   .inputValidator(
     z.object({
-      noteId: z.string().min(1),
-      userId: z.string().min(1),
+      noteId: idString,
     }),
   )
   .handler(async ({ data }) => {
     const result = await db.query.items.findFirst({
       where: and(
         eq(items.id, data.noteId),
-        eq(items.userId, data.userId),
+        eq(items.userId, DEFAULT_USER_ID),
         eq(items.type, "note"),
       ),
       with: {
@@ -140,61 +143,27 @@ export const fetchNote = createServerFn({ method: "GET" })
 export const createNote = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      content: z.string().min(1),
+      content: z.string().min(1).max(NOTE_CONTENT_MAX),
       title: z.string().max(255).optional(),
-      date: z
-        .string()
-        .regex(/^\d{4}-\d{2}-\d{2}$/)
-        .optional(),
-      tagIds: z.array(z.string()).optional(),
-      userId: z.string().min(1),
+      date: isoDate.optional(),
+      tagIds: tagIdList.optional(),
     }),
   )
   .handler(async ({ data }) => {
     console.info("Creating note...");
 
-    const id = `nte_${crypto.randomUUID()}`;
-    const now = new Date().toISOString();
-
     const result = await db.transaction(async (tx) => {
-      const [maxRow] = await tx
-        .select({ max: sql<string | null>`MAX(${items.sortOrder})` })
-        .from(items)
-        .where(
-          and(
-            eq(items.userId, data.userId),
-            eq(items.type, "note"),
-            data.date ? eq(items.date, data.date) : isNull(items.date),
-          ),
-        );
-
-      const nextSortOrder = generateKeyBetween(maxRow?.max ?? null, null);
-
-      const [noteResult] = await tx
-        .insert(items)
-        .values({
-          id,
-          type: "note",
-          title: data.title ?? "",
-          content: data.content,
-          date: data.date ?? null,
-          dateCompleted: null,
-          parentItemId: null,
-          sortOrder: nextSortOrder,
-          userId: data.userId,
-          dateCreated: now,
-          dateUpdated: now,
-        })
-        .returning();
-
-      if (data.tagIds && data.tagIds.length > 0) {
-        await tx
-          .insert(itemTags)
-          .values(data.tagIds.map((tagId) => ({ itemId: id, tagId })));
-      }
+      const noteResult = await insertItem(tx, {
+        userId: DEFAULT_USER_ID,
+        type: "note",
+        title: data.title ?? "",
+        content: data.content,
+        date: data.date,
+        tagIds: data.tagIds,
+      });
 
       // Create empty metadata row for AI to fill later
-      await tx.insert(itemMetadata).values({ itemId: id });
+      await tx.insert(itemMetadata).values({ itemId: noteResult.id });
 
       return noteResult;
     });
@@ -207,23 +176,23 @@ export const createNote = createServerFn({ method: "POST" })
 export const updateNote = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      id: z.string().min(1),
+      id: idString,
       content: z.string().min(1).optional(),
       title: z.string().max(255).or(z.null()).optional(),
-      date: z
-        .string()
-        .regex(/^\d{4}-\d{2}-\d{2}$/)
-        .or(z.null())
-        .optional(),
-      tagIds: z.array(z.string()).optional(),
-      sortOrder: z.string().optional(),
-      userId: z.string().min(1),
+      date: isoDate.or(z.null()).optional(),
+      tagIds: tagIdList.optional(),
     }),
   )
   .handler(async ({ data }) => {
     console.info(`Updating note ${data.id}...`);
 
-    const { id, userId, tagIds, ...updates } = data;
+    const { id, tagIds, ...updates } = data;
+    await checkContentLength(
+      id,
+      DEFAULT_USER_ID,
+      updates.content,
+      NOTE_CONTENT_MAX,
+    );
 
     // Ensure title is never null (items.title is NOT NULL)
     if (updates.title === null) {
@@ -242,7 +211,7 @@ export const updateNote = createServerFn({ method: "POST" })
         .where(
           and(
             eq(items.id, id),
-            eq(items.userId, userId),
+            eq(items.userId, DEFAULT_USER_ID),
             eq(items.type, "note"),
           ),
         )
@@ -269,8 +238,7 @@ export const updateNote = createServerFn({ method: "POST" })
 export const deleteNote = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
-      noteId: z.string().min(1),
-      userId: z.string().min(1),
+      noteId: idString,
     }),
   )
   .handler(async ({ data }) => {
@@ -281,36 +249,10 @@ export const deleteNote = createServerFn({ method: "POST" })
       .where(
         and(
           eq(items.id, data.noteId),
-          eq(items.userId, data.userId),
+          eq(items.userId, DEFAULT_USER_ID),
           eq(items.type, "note"),
         ),
       );
-  });
-
-// ─── Reorder ─────────────────────────────────────────────────────────
-
-export const reorderNotes = createServerFn({ method: "POST" })
-  .inputValidator(
-    z.object({
-      noteIds: z.array(z.string().min(1)).min(1),
-      userId: z.string().min(1),
-    }),
-  )
-  .handler(async ({ data }) => {
-    console.info(`Reordering ${data.noteIds.length} notes...`);
-
-    const newKeys = generateNKeysBetween(null, null, data.noteIds.length);
-
-    const valuesList = sql.join(
-      data.noteIds.map((id, i) => sql`(${id}, ${newKeys[i]})`),
-      sql`, `,
-    );
-
-    await db.execute(
-      sql`UPDATE items SET sort_order = v.sort_order
-          FROM (VALUES ${valuesList}) AS v(id, sort_order)
-          WHERE items.id = v.id AND items.user_id = ${data.userId} AND items.type = 'note'`,
-    );
   });
 
 // ─── Search ──────────────────────────────────────────────────────────
@@ -318,16 +260,20 @@ export const reorderNotes = createServerFn({ method: "POST" })
 export const searchNotes = createServerFn({ method: "GET" })
   .inputValidator(
     z.object({
-      userId: z.string().min(1),
-      query: z.string().min(1),
-      tagIds: z.array(z.string()).optional(),
+      query: z.string().min(1).max(1000),
+      tagIds: tagIdList.optional(),
     }),
   )
   .handler(async ({ data }) => {
     const tsQuery = sql`plainto_tsquery('english', ${data.query})`;
     const likePattern = `%${data.query}%`;
 
-    let query = db
+    const hasTags = (data.tagIds ?? []).map(
+      (tagId) =>
+        sql`EXISTS (SELECT 1 FROM item_tags WHERE item_tags.item_id = "items"."id" AND item_tags.tag_id = ${tagId})`,
+    );
+
+    return db
       .select({
         ...noteColumns,
         rank: sql<number>`GREATEST(
@@ -342,24 +288,16 @@ export const searchNotes = createServerFn({ method: "GET" })
       .leftJoin(itemMetadata, eq(itemMetadata.itemId, items.id))
       .where(
         and(
-          eq(items.userId, data.userId),
+          eq(items.userId, DEFAULT_USER_ID),
           eq(items.type, "note"),
           sql`(
             to_tsvector('english', COALESCE("items"."content", '') || ' ' || COALESCE("items"."title", '') || ' ' || COALESCE("item_metadata"."keywords", '')) @@ ${tsQuery}
             OR "items"."content" ILIKE ${likePattern}
             OR "items"."title" ILIKE ${likePattern}
           )`,
+          ...hasTags,
         ),
       )
-      .$dynamic();
-
-    if (data.tagIds && data.tagIds.length > 0) {
-      for (const tagId of data.tagIds) {
-        query = query.where(
-          sql`EXISTS (SELECT 1 FROM item_tags WHERE item_tags.item_id = "items"."id" AND item_tags.tag_id = ${tagId})`,
-        );
-      }
-    }
-
-    return query.orderBy(sql`rank DESC`).limit(50);
+      .orderBy(sql`rank DESC`, asc(items.id))
+      .limit(50);
   });
