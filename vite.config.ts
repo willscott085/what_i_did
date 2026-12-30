@@ -2,7 +2,6 @@
 
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import { configDefaults, defineConfig } from "vitest/config";
-import tsConfigPaths from "vite-tsconfig-paths";
 import viteReact from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { nitro } from "nitro/vite";
@@ -14,14 +13,14 @@ const buildId = (process.env.BUILD_ID ||= String(Date.now()));
 
 export default defineConfig({
   define: { __BUILD_ID__: JSON.stringify(buildId) },
+  resolve: {
+    tsconfigPaths: true,
+  },
   server: {
     port: 55001,
     host: true,
   },
   plugins: [
-    tsConfigPaths({
-      projects: ["./tsconfig.json"],
-    }),
     tanstackStart(),
     // It would load and run the server entry during unit tests.
     !process.env.VITEST &&
@@ -63,6 +62,9 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: "./src/tests/setup.ts",
     exclude: [...configDefaults.exclude, "e2e/**"],
+    // TanStack Start records server function ids while it compiles them, which a
+    // cached transform would skip.
+    fsModuleCache: false,
     // Lets a test run the real request handler, which imports virtual modules.
     server: { deps: { inline: [/@tanstack\/(react-start|start-)/] } },
   },

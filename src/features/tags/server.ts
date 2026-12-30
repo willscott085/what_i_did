@@ -15,7 +15,7 @@ export const fetchTags = createServerFn({ method: "GET" }).handler(async () => {
 });
 
 export const createTag = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     z.object({
       name: z.string().min(1).max(50),
       description: z.string().max(500).optional(),
@@ -50,7 +50,7 @@ export const createTag = createServerFn({ method: "POST" })
   });
 
 export const updateTag = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     z.object({
       id: idString,
       name: z.string().min(1).max(50).optional(),
@@ -87,7 +87,7 @@ export const updateTag = createServerFn({ method: "POST" })
   });
 
 export const deleteTag = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     z.object({
       id: idString,
     }),

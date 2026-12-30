@@ -1,5 +1,5 @@
 import { toast } from "sonner";
-import { clientEnv } from "~/config/env.client";
+import { clientEnv } from "~/config/env.public";
 import { subscribePush, unsubscribePush } from "./server";
 
 type ReminderMessage = {

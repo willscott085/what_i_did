@@ -17,7 +17,7 @@ import { tableName } from "~/db/schema";
 import { eq } from "drizzle-orm";
 
 export const myFunction = createServerFn({ method: "GET" })
-  .inputValidator(
+  .validator(
     z.object({
       // Zod schema for input validation
     }),
@@ -31,7 +31,7 @@ export const myFunction = createServerFn({ method: "GET" })
 ## Rules
 
 - Place in `src/features/{domain}/server.ts`
-- Always validate input with Zod (`.inputValidator()`)
+- Always validate input with Zod (`.validator()`)
 - Use `GET` for reads, `POST` for writes
 - Query the database directly via Drizzle — never make HTTP calls
 - Return typed data, not raw responses

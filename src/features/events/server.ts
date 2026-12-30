@@ -31,7 +31,7 @@ function toEvent(
 // ─── List & Fetch ────────────────────────────────────────────────────
 
 export const fetchEventsByTag = createServerFn({ method: "GET" })
-  .inputValidator(
+  .validator(
     z.object({
       tagId: idString,
     }),

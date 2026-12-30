@@ -87,7 +87,7 @@ export const fetchInboxTasks = createServerFn({ method: "GET" }).handler(
 );
 
 export const completeTask = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     z.object({
       taskId: idString,
       dateCompleted: isoDatetime.or(z.null()),
@@ -127,7 +127,7 @@ export const completeTask = createServerFn({ method: "POST" })
   });
 
 export const updateTask = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     z.object({
       id: idString,
       title: titleString.optional(),
@@ -178,7 +178,7 @@ export const updateTask = createServerFn({ method: "POST" })
   });
 
 export const reorderTasks = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     z.object({
       taskIds: z.array(idString).min(1).max(10_000),
     }),
@@ -201,7 +201,7 @@ export const reorderTasks = createServerFn({ method: "POST" })
   });
 
 export const createTask = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     z.object({
       title: titleString,
       notes: z.string().max(TEXT_MAX).optional(),
@@ -238,7 +238,7 @@ export const createTask = createServerFn({ method: "POST" })
   });
 
 export const deleteTask = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     z.object({
       taskId: idString,
     }),
@@ -270,7 +270,7 @@ export const deleteTask = createServerFn({ method: "POST" })
   });
 
 export const moveTaskToDate = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     z.object({
       taskId: idString,
       date: isoDate.or(z.null()),
@@ -307,7 +307,7 @@ export const moveTaskToDate = createServerFn({ method: "POST" })
   });
 
 export const fetchTaskWithRelations = createServerFn({ method: "GET" })
-  .inputValidator(
+  .validator(
     z.object({
       taskId: idString,
     }),
@@ -359,7 +359,7 @@ export const fetchTaskWithRelations = createServerFn({ method: "GET" })
   });
 
 export const fetchSubtasks = createServerFn({ method: "GET" })
-  .inputValidator(
+  .validator(
     z.object({
       parentTaskId: idString,
     }),
@@ -383,7 +383,7 @@ export const fetchSubtasks = createServerFn({ method: "GET" })
 // ─── Calendar & Day View queries ─────────────────────────────────────
 
 export const fetchTasksForDate = createServerFn({ method: "GET" })
-  .inputValidator(
+  .validator(
     z.object({
       date: isoDate,
     }),
@@ -446,7 +446,7 @@ export const fetchBacklogTasks = createServerFn({ method: "GET" }).handler(
 );
 
 export const fetchTasksByTag = createServerFn({ method: "GET" })
-  .inputValidator(
+  .validator(
     z.object({
       tagId: idString,
     }),
