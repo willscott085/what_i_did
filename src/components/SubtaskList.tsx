@@ -58,7 +58,8 @@ export function SubtaskList({
               onCheckedChange={(checked) =>
                 onComplete(subtask.id, checked === true)
               }
-              className="size-5"
+              // On phones the tap area is 44px, wider than the box.
+              className="relative size-5 after:absolute after:-inset-3 lg:after:hidden"
             />
             <span
               className={cn(
@@ -71,7 +72,7 @@ export function SubtaskList({
             <Button
               type="button"
               variant="ghost"
-              size="icon-sm"
+              size="icon-row"
               className="hover-show group-hover:opacity-100"
               onClick={() => onDelete(subtask.id)}
               aria-label={`Delete subtask: ${subtask.title}`}
@@ -97,8 +98,8 @@ export function SubtaskList({
             <Button
               type="button"
               variant="ghost"
-              size="icon-sm"
-              className="size-6"
+              size="icon-row"
+              className="lg:size-6"
               onClick={handleAdd}
               aria-label="Add subtask"
             >

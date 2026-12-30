@@ -7,7 +7,10 @@ import { updateTask } from "~/features/tasks/server";
 import { createQueryClient } from "~/utils/query-client";
 import { TaskItem } from "./TaskItem";
 
-vi.mock("~/features/tasks/server", () => ({ updateTask: vi.fn() }));
+vi.mock("~/features/tasks/server", () => ({
+  completeTask: vi.fn(),
+  updateTask: vi.fn(),
+}));
 
 const task: Task = {
   id: "tsk_1",
@@ -74,4 +77,19 @@ it("sends only the edited field, then follows newer values again", async () => {
   update({ title: "Old title!" });
   update({ title: "Renamed later" });
   await waitFor(() => expect(title()).toHaveValue("Renamed later"));
+});
+
+it("vibrates on completion where the browser can", async () => {
+  const { user } = setup();
+  const vibrate = vi.fn();
+  await user.click(screen.getByRole("checkbox"));
+
+  Object.defineProperty(navigator, "vibrate", {
+    value: vibrate,
+    configurable: true,
+  });
+  await user.click(screen.getByRole("checkbox"));
+  Reflect.deleteProperty(navigator, "vibrate");
+
+  expect(vibrate).toHaveBeenCalledExactlyOnceWith(10);
 });

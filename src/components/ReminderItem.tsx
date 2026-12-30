@@ -54,9 +54,9 @@ export function ReminderItem({
 
   return (
     <div className="group/reminder relative">
-      <div className="flex min-w-0 items-start gap-2">
+      <div className="-mr-3.5 flex min-w-0 items-start lg:mr-0 lg:gap-2">
         {/* Icon */}
-        <div className="flex h-7.5 items-center">
+        <div className="mr-2 flex h-11 items-center lg:mr-0 lg:h-7.5">
           {schedule.cloneOnFire ? (
             <ClipboardCheckIcon className="text-muted-foreground/50 size-5" />
           ) : (
@@ -67,7 +67,7 @@ export function ReminderItem({
         {/* Content */}
         <div className="relative flex min-w-0 grow flex-col">
           <div className="flex items-center gap-2">
-            <span className="flex h-7.5 min-w-0 flex-1 items-center truncate text-sm">
+            <span className="flex h-11 min-w-0 flex-1 items-center truncate text-sm lg:h-7.5">
               {schedule.itemTitle}
             </span>
           </div>
@@ -94,7 +94,7 @@ export function ReminderItem({
 
         {/* Actions */}
         {onSnooze && (
-          <div className="flex h-7.5 items-center">
+          <div className="flex h-11 items-center lg:h-7.5">
             <SnoozeMenu
               onSnooze={(duration) => onSnooze(schedule.id, duration)}
               triggerClassName="hover-show group-hover/reminder:opacity-100 data-[state=open]:opacity-100"
@@ -102,10 +102,10 @@ export function ReminderItem({
           </div>
         )}
         {onDismiss && (
-          <div className="flex h-7.5 items-center">
+          <div className="flex h-11 items-center lg:h-7.5">
             <Button
               variant="ghost"
-              size="icon-sm"
+              size="icon-row"
               className="hover-show group-hover/reminder:opacity-100"
               onClick={() => onDismiss(schedule)}
               aria-label={dismissLabel}
@@ -116,10 +116,10 @@ export function ReminderItem({
           </div>
         )}
         {onEdit && (
-          <div className="flex h-7.5 items-center">
+          <div className="flex h-11 items-center lg:h-7.5">
             <Button
               variant="ghost"
-              size="icon-sm"
+              size="icon-row"
               className="hover-show group-hover/reminder:opacity-100"
               onClick={() => onEdit(schedule)}
               aria-label="Edit reminder"
@@ -129,10 +129,10 @@ export function ReminderItem({
           </div>
         )}
         {onDelete && (
-          <div className="flex h-7.5 items-center">
+          <div className="flex h-11 items-center lg:h-7.5">
             <Button
               variant="ghost"
-              size="icon-sm"
+              size="icon-row"
               className="hover:text-destructive hover-show group-hover/reminder:opacity-100"
               onClick={() => onDelete(schedule.id)}
               aria-label="Delete reminder"

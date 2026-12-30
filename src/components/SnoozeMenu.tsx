@@ -34,7 +34,7 @@ export function SnoozeMenu({ onSnooze, triggerClassName }: SnoozeMenuProps) {
       <PopoverTrigger asChild>
         <Button
           variant="ghost"
-          size="icon-sm"
+          size="icon-row"
           className={triggerClassName}
           aria-label="Snooze reminder"
         >

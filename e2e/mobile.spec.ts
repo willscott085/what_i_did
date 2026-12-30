@@ -48,12 +48,58 @@ test.describe("Mobile navigation", () => {
     await expect(drawer).not.toBeVisible();
   });
 
-  test("no horizontal overflow", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForLoadState("networkidle");
+  test("choosing a date in the calendar opens that day", async ({ page }) => {
+    await page.goto("/day/2026-05-13");
+    await page.locator("[data-hydrated]").waitFor({ state: "visible" });
 
-    const scrollWidth = await page.evaluate(() => document.body.scrollWidth);
-    const viewportWidth = page.viewportSize()?.width ?? 0;
-    expect(scrollWidth).toBeLessThanOrEqual(viewportWidth);
+    await page.getByLabel("Open calendar").click();
+    const drawer = page.locator("[data-vaul-drawer]");
+    await drawer.locator('[data-calendar-date="2026-05-20"]').click();
+
+    await expect(page).toHaveURL(/\/day\/2026-05-20$/);
+    await expect(drawer).not.toBeVisible();
+    await expect(page.getByText("Wed, 20 May 2026")).toBeVisible();
+  });
+
+  test("row controls are at least 44px, on every page", async ({ page }) => {
+    const controls: Record<string, string[]> = {
+      "/": ["Drag to move", "Expand subtasks", "Edit task", "Delete task"],
+      "/notes": ["Drag to reorder", "Expand note", "Edit note", "Delete note"],
+      "/reminders": ["Snooze reminder", "Edit reminder", "Delete reminder"],
+    };
+
+    for (const [path, names] of Object.entries(controls)) {
+      await page.goto(path);
+      await page.locator("[data-hydrated]").waitFor({ state: "visible" });
+      const main = page.getByRole("main");
+      const targets = names.map((name) =>
+        main.getByRole("button", { name }).first(),
+      );
+      if (path === "/") targets.push(main.getByRole("checkbox").first());
+
+      for (const target of targets) {
+        const box = await target.boundingBox();
+        expect(box?.width, `${path} ${target}`).toBeGreaterThanOrEqual(44);
+        expect(box?.height, `${path} ${target}`).toBeGreaterThanOrEqual(44);
+      }
+    }
+  });
+
+  test("no horizontal overflow", async ({ page }) => {
+    for (const width of [390, 375, 320]) {
+      await page.setViewportSize({ width, height: 700 });
+      for (const path of ["/", "/backlog", "/notes", "/reminders", "/tags"]) {
+        await page.goto(path);
+        await page.locator("[data-hydrated]").waitFor({ state: "visible" });
+
+        // The page scrolls inside <main>, so the body alone does not show it.
+        for (const selector of ["body", "main"]) {
+          const extra = await page
+            .locator(selector)
+            .evaluate((el) => el.scrollWidth - el.clientWidth);
+          expect(extra, `${path} ${selector} at ${width}px`).toBe(0);
+        }
+      }
+    }
   });
 });

@@ -7,7 +7,7 @@ export function ListStatus({
   const failed = queries.filter((q) => q.isError && q.data === undefined);
 
   return (
-    <div className="text-muted-foreground py-8 pl-8 text-sm" role="status">
+    <div className="text-muted-foreground py-8 text-sm lg:pl-8" role="status">
       {failed.length === 0 ? (
         <p>Loading…</p>
       ) : (

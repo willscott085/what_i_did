@@ -113,7 +113,7 @@ function RemindersView() {
   return (
     <div className="flex min-h-full flex-col justify-center">
       <section>
-        <header className="flex items-center gap-2 pl-8">
+        <header className="flex items-center gap-2 lg:pl-8">
           <h2 className="text-lg font-medium">Reminders</h2>
           <Button
             variant="ghost"
@@ -143,12 +143,12 @@ function RemindersView() {
               if (items.length === 0) return null;
               return (
                 <div key={key}>
-                  <div className="text-muted-foreground/20 py-1 pl-8 tracking-[0.3em] select-none">
+                  <div className="text-muted-foreground/20 py-1 tracking-[0.3em] select-none lg:pl-8">
                     <span className="text-muted-foreground text-xs font-medium tracking-wider uppercase">
                       {GROUP_LABELS[key]}
                     </span>
                   </div>
-                  <div className="pl-8">
+                  <div className="lg:pl-8">
                     {items.map((schedule) => (
                       <ReminderItem
                         key={schedule.id}
