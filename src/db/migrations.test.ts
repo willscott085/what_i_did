@@ -3,7 +3,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import { describe, expect, it } from "vitest";
-import snapshot from "../../drizzle/meta/0011_snapshot.json";
+import snapshot from "../../drizzle/meta/0012_snapshot.json";
 import journal from "../../drizzle/meta/_journal.json";
 
 // Already released with timestamps older than their predecessor. Repaired by
@@ -68,6 +68,105 @@ describe("migration journal", () => {
     });
 
     expect(outOfOrder.map((entry) => entry.tag)).toEqual(OUT_OF_ORDER);
+  });
+});
+
+describe("0004 unified items", () => {
+  it("keeps every task, note, tag link and keyword", async () => {
+    const before = await deploy([
+      journal.entries.findIndex((entry) => entry.tag === "0004_unified_items"),
+    ]);
+    const at = (day: number) => `2026-01-0${day}T10:00:00.000Z`;
+    await before.db.exec(`
+      INSERT INTO tasks (id, title, notes, date_created, date_completed, start_date, user_id, parent_task_id, sort_order)
+      VALUES ('open', 'Open', 'Details', '${at(1)}', NULL, '2026-01-05', '1', NULL, 'a0'),
+             ('done', 'Done', NULL, '${at(1)}', '${at(3)}', NULL, '1', NULL, 'a1'),
+             ('child', 'Child', NULL, '${at(2)}', NULL, NULL, '1', 'open', 'a2');
+      INSERT INTO notes (id, content, title, date, sort_order, user_id, date_created, date_updated)
+      VALUES ('titled', 'Body', 'Title', '2026-01-05', 0, '1', '${at(1)}', '${at(2)}'),
+             ('untitled', 'Body 2', NULL, NULL, 1, '1', '${at(1)}', '${at(1)}');
+      INSERT INTO tags (id, name, description, color, user_id, date_created, updated_at)
+      VALUES ('work', 'Work', 'About work', 'red', '1', '${at(1)}', '${at(1)}'),
+             ('home', 'Home', NULL, NULL, '1', '${at(1)}', '${at(1)}');
+      INSERT INTO task_tags VALUES ('open', 'work'), ('open', 'home'), ('child', 'home');
+      INSERT INTO note_tags VALUES ('titled', 'work');
+      INSERT INTO note_metadata (note_id, keywords) VALUES ('titled', 'garden, heat');
+    `);
+
+    const { db } = await deploy([total], before.db, before.latest);
+    const rows = async (sql: string) => (await db.query(sql)).rows;
+    const item = (values: object) => ({
+      content: null,
+      date: null,
+      date_completed: null,
+      parent_item_id: null,
+      user_id: "1",
+      date_created: at(1),
+      ...values,
+    });
+
+    expect(
+      await rows(
+        `SELECT id, type, title, content, date, date_completed, parent_item_id,
+           user_id, date_created, date_updated FROM items ORDER BY id`,
+      ),
+    ).toEqual([
+      item({
+        id: "child",
+        type: "task",
+        title: "Child",
+        parent_item_id: "open",
+        date_created: at(2),
+        date_updated: at(2),
+      }),
+      item({
+        id: "done",
+        type: "task",
+        title: "Done",
+        date_completed: at(3),
+        date_updated: at(3),
+      }),
+      item({
+        id: "open",
+        type: "task",
+        title: "Open",
+        content: "Details",
+        date: "2026-01-05",
+        date_updated: at(1),
+      }),
+      item({
+        id: "titled",
+        type: "note",
+        title: "Title",
+        content: "Body",
+        date: "2026-01-05",
+        date_updated: at(2),
+      }),
+      item({
+        id: "untitled",
+        type: "note",
+        title: "Untitled",
+        content: "Body 2",
+        date_updated: at(1),
+      }),
+    ]);
+    expect(
+      await rows("SELECT * FROM item_tags ORDER BY item_id, tag_id"),
+    ).toEqual([
+      { item_id: "child", tag_id: "home" },
+      { item_id: "open", tag_id: "home" },
+      { item_id: "open", tag_id: "work" },
+      { item_id: "titled", tag_id: "work" },
+    ]);
+    expect(await rows("SELECT item_id, keywords FROM item_metadata")).toEqual([
+      { item_id: "titled", keywords: "garden, heat" },
+    ]);
+    expect(
+      await rows("SELECT id, name, description, color FROM tags ORDER BY id"),
+    ).toEqual([
+      { id: "home", name: "Home", description: null, color: null },
+      { id: "work", name: "Work", description: "About work", color: "red" },
+    ]);
   });
 });
 

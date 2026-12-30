@@ -27,6 +27,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { AppLayoutProvider } from "~/components/AppLayoutContext";
 import { MiniCalendar } from "~/components/MiniCalendar";
 import { NoteDialog } from "~/components/NoteDialog";
+import { PinnedTags } from "~/components/PinnedTags";
 import { ReminderDialog } from "~/components/ReminderDialog";
 import { TaskDialog } from "~/components/TaskDialog";
 import { Note } from "~/features/notes/types";
@@ -40,11 +41,19 @@ import {
   isPushSupported,
 } from "~/features/schedules/sw-registration";
 import type { ScheduleWithItem } from "~/features/schedules/types";
+import { fetchTagsQueryOptions } from "~/features/tags/queries";
 import { tasksQueryKeys } from "~/features/tasks/consts";
 import { Task } from "~/features/tasks/types";
 import { writeTimeZoneCookie } from "~/utils/time-zone";
 
 export const Route = createFileRoute("/_app")({
+  loader: async ({ context }) => {
+    // For the pinned tags. The rest of the app must work without them.
+    await context.queryClient
+      .ensureQueryData(fetchTagsQueryOptions())
+      .catch(() => {});
+    return null;
+  },
   component: AppLayout,
 });
 
@@ -316,7 +325,7 @@ function AppLayout() {
           {/* Top nav */}
           <nav className="flex items-center justify-between px-4 py-2">
             {/* Left: back button */}
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 lg:flex-none">
               {backLabel && (
                 <button
                   type="button"
@@ -335,9 +344,10 @@ function AppLayout() {
             </span>
 
             {/* Right: desktop nav links + mobile action icons */}
-            <div className="flex flex-1 items-center justify-end gap-1">
+            <div className="flex flex-1 items-center justify-end gap-1 lg:min-w-0">
               {/* Desktop nav links */}
-              <div className="hidden items-center lg:flex">
+              <PinnedTags />
+              <div className="hidden shrink-0 items-center lg:flex">
                 {navItems.map((item, i) => (
                   <span key={item.to} className="flex items-center">
                     {i > 0 && <span className="bg-border mx-3 h-4 w-px" />}
@@ -357,7 +367,7 @@ function AppLayout() {
                   <button
                     type="button"
                     onClick={handleMobileCreate}
-                    className="text-muted-foreground hover:text-foreground flex size-9 items-center justify-center rounded-md transition-colors lg:hidden"
+                    className="text-muted-foreground hover:text-foreground flex size-11 items-center justify-center rounded-md transition-colors lg:hidden"
                     aria-label="Create new item"
                   >
                     <PlusIcon className="size-5" />
@@ -366,7 +376,7 @@ function AppLayout() {
               <button
                 type="button"
                 onClick={() => setCalendarDrawerOpen(true)}
-                className="text-muted-foreground hover:text-foreground flex size-9 items-center justify-center rounded-md transition-colors lg:hidden"
+                className="text-muted-foreground hover:text-foreground flex size-11 items-center justify-center rounded-md transition-colors lg:hidden"
                 aria-label="Open calendar"
               >
                 <CalendarIcon className="size-5" />

@@ -133,4 +133,126 @@ test.describe("Tags", () => {
       page.getByRole("textbox", { name: "Refactor legacy auth module" }),
     ).toBeVisible();
   });
+
+  /** Creates a tag and opens its page. */
+  async function openNewTag(page: import("@playwright/test").Page) {
+    const name = `e2e-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+    await goToTags(page);
+    await page.getByRole("button", { name: "Add tag" }).click();
+    await page.getByLabel("New tag name").fill(name);
+    const created = page.waitForResponse(
+      (res) => res.request().method() === "POST" && res.ok(),
+    );
+    await page.getByLabel("New tag name").press("Enter");
+    await created;
+    // The link has a temporary id until the list is fetched again.
+    const link = page.getByRole("main").getByRole("link", { name });
+    await expect(link).not.toHaveAttribute("href", /optimistic/);
+    await link.click();
+    await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
+    return name;
+  }
+
+  /** Pins the open tag, and waits until that is saved. */
+  async function pinTag(page: import("@playwright/test").Page) {
+    const saved = page.waitForResponse(
+      (res) => res.request().method() === "POST" && res.ok(),
+    );
+    await page.getByRole("button", { name: "Pin to navigation" }).click();
+    await saved;
+    await expect(
+      page.getByRole("button", { name: "Unpin from navigation" }),
+    ).toBeVisible();
+  }
+
+  async function deleteTag(page: import("@playwright/test").Page) {
+    await page.getByRole("button", { name: "Delete tag" }).click();
+    await page
+      .getByRole("dialog", { name: "Delete tag" })
+      .getByRole("button", { name: "Delete" })
+      .click();
+    await expect(page).toHaveURL(/\/tags$/);
+  }
+
+  test("pins a tag to the navigation, and unpins it", async ({ page }) => {
+    const name = await openNewTag(page);
+    const pin = page.getByRole("navigation").getByRole("link", { name });
+    await expect(pin).toHaveCount(0);
+
+    await pinTag(page);
+    await expect(pin).toBeVisible();
+
+    // It is saved, and works from another page.
+    await page.goto("/backlog");
+    await page.locator("[data-hydrated]").waitFor({ state: "visible" });
+    await pin.click();
+    await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
+
+    await page.getByRole("button", { name: "Unpin from navigation" }).click();
+    await expect(pin).toHaveCount(0);
+    await deleteTag(page);
+  });
+
+  test("scrolls pinned tags that do not fit", async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 700 });
+    const names: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      names.push(await openNewTag(page));
+      await pinTag(page);
+    }
+
+    const nav = page.getByRole("navigation");
+    const list = nav.getByRole("list", { name: "Pinned tags" });
+    const { scroll, client } = await list.evaluate((el) => ({
+      scroll: el.scrollWidth,
+      client: el.clientWidth,
+    }));
+    expect(scroll).toBeGreaterThan(client);
+
+    // The page itself does not grow, and the main links stay in view.
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(1024);
+    for (const name of ["Reminders", "Notes", "Tags", "Backlog"]) {
+      await expect(nav.getByRole("link", { name, exact: true })).toBeInViewport(
+        { ratio: 1 },
+      );
+    }
+
+    const last = list.getByRole("link", { name: names.at(-1) });
+    await expect(last).not.toBeInViewport();
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport();
+
+    for (const name of names) {
+      await list.getByRole("link", { name }).click();
+      await expect(
+        page.getByRole("button", { name, exact: true }),
+      ).toBeVisible();
+      await deleteTag(page);
+    }
+  });
+
+  test("deletes a tag in use, and keeps the task", async ({ page }) => {
+    const name = await openNewTag(page);
+    const taskName = `Tagged ${name}`;
+    await page.getByRole("button", { name: "Add task" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Title").fill(taskName);
+    await dialog.getByRole("button", { name: "Create" }).click();
+    const task = page.getByRole("textbox", { name: taskName });
+    await expect(task).toBeVisible();
+
+    await deleteTag(page);
+    await expect(page.getByRole("link", { name })).toHaveCount(0);
+
+    await page.getByRole("link", { name: "Backlog" }).click();
+    await expect(task).toBeVisible();
+    const row = page.locator(".group\\/task").filter({ has: task });
+    await expect(row.getByRole("link")).toHaveCount(0);
+
+    await row.hover();
+    await row.getByRole("button", { name: "Delete task" }).click();
+    await expect(task).toHaveCount(0);
+  });
 });

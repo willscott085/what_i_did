@@ -56,12 +56,14 @@ export const updateTag = createServerFn({ method: "POST" })
       name: z.string().min(1).max(50).optional(),
       description: z.string().max(500).optional().nullable(),
       color: z.string().max(50).optional(),
+      pinned: z.boolean().optional(),
     }),
   )
   .handler(async ({ data }) => {
     console.info(`Updating tag ${data.id}...`);
 
-    const { id, ...updates } = data;
+    const { id, pinned, ...updates } = data;
+    const now = new Date().toISOString();
 
     if (updates.name !== undefined) {
       const [taken] = await db
@@ -79,7 +81,13 @@ export const updateTag = createServerFn({ method: "POST" })
 
     const result = await db
       .update(tags)
-      .set({ ...updates, updatedAt: new Date().toISOString() })
+      .set({
+        ...updates,
+        // Pinning is not an edit, so the tag keeps its place in the list.
+        ...(pinned === undefined
+          ? { updatedAt: now }
+          : { datePinned: pinned ? now : null }),
+      })
       .where(and(eq(tags.id, id), eq(tags.userId, DEFAULT_USER_ID)))
       .returning();
 
