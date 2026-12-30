@@ -16,7 +16,7 @@ import { tableName } from "~/db/schema";
 import { eq, and } from "drizzle-orm";
 
 export const fetchItems = createServerFn({ method: "GET" })
-  .inputValidator(z.object({ id: z.string().min(1) }))
+  .validator(z.object({ id: z.string().min(1) }))
   .handler(async ({ data }) => {
     return db.select().from(tableName).where(eq(tableName.id, data.id));
   });
@@ -25,7 +25,7 @@ export const fetchItems = createServerFn({ method: "GET" })
 ## Rules
 
 - Use `GET` for read operations, `POST` for writes (create, update, delete)
-- Always validate input with `.inputValidator()` using Zod schemas
+- Always validate input with `.validator()` using Zod schemas
 - Query the database directly via Drizzle — no HTTP calls to external APIs (except the AI provider and Web Push)
 - Scope every query by `DEFAULT_USER_ID` from `~/db/user`. Never take a `userId` as input; see "Auth" in `.github/copilot-instructions.md`
 - Delete server functions nothing calls: each one is a public endpoint

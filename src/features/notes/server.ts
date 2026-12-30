@@ -32,7 +32,7 @@ const noteColumns = {
 // ─── List & Fetch ────────────────────────────────────────────────────
 
 export const fetchNotes = createServerFn({ method: "GET" })
-  .inputValidator(
+  .validator(
     z.object({
       page: z.number().int().min(1).default(1),
       limit: z.number().int().min(1).max(100).default(50),
@@ -65,7 +65,7 @@ export const fetchNotes = createServerFn({ method: "GET" })
   });
 
 export const fetchNotesForDate = createServerFn({ method: "GET" })
-  .inputValidator(
+  .validator(
     z.object({
       date: isoDate,
     }),
@@ -85,7 +85,7 @@ export const fetchNotesForDate = createServerFn({ method: "GET" })
   });
 
 export const fetchNotesByTag = createServerFn({ method: "GET" })
-  .inputValidator(
+  .validator(
     z.object({
       tagId: idString,
     }),
@@ -106,7 +106,7 @@ export const fetchNotesByTag = createServerFn({ method: "GET" })
   });
 
 export const fetchNote = createServerFn({ method: "GET" })
-  .inputValidator(
+  .validator(
     z.object({
       noteId: idString,
     }),
@@ -141,7 +141,7 @@ export const fetchNote = createServerFn({ method: "GET" })
 // ─── Create ──────────────────────────────────────────────────────────
 
 export const createNote = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     z.object({
       content: z.string().min(1).max(NOTE_CONTENT_MAX),
       title: z.string().max(255).optional(),
@@ -174,7 +174,7 @@ export const createNote = createServerFn({ method: "POST" })
 // ─── Update ──────────────────────────────────────────────────────────
 
 export const updateNote = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     z.object({
       id: idString,
       content: z.string().min(1).optional(),
@@ -236,7 +236,7 @@ export const updateNote = createServerFn({ method: "POST" })
 // ─── Delete ──────────────────────────────────────────────────────────
 
 export const deleteNote = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     z.object({
       noteId: idString,
     }),
@@ -258,7 +258,7 @@ export const deleteNote = createServerFn({ method: "POST" })
 // ─── Search ──────────────────────────────────────────────────────────
 
 export const searchNotes = createServerFn({ method: "GET" })
-  .inputValidator(
+  .validator(
     z.object({
       query: z.string().min(1).max(1000),
       tagIds: tagIdList.optional(),

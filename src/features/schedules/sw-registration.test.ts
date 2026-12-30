@@ -4,8 +4,8 @@ import { pushSubscriptions } from "~/db/schema";
 import { db, resetDb } from "~/tests/server-harness";
 import { ensurePushSubscription } from "./sw-registration";
 
-// The node environment replaces `*.client.*` modules with a stub.
-vi.mock("~/config/env.client", () => {
+// The node environment replaces `env.public` with a stub.
+vi.mock("~/config/env.public", () => {
   const clientEnv = { VITE_VAPID_PUBLIC_KEY: "AQID" }; // bytes 1, 2, 3
   return { clientEnv, default: { clientEnv } };
 });

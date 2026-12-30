@@ -89,7 +89,7 @@ export const fetchSchedules = createServerFn({ method: "GET" }).handler(
 );
 
 export const fetchSchedulesForItem = createServerFn({ method: "GET" })
-  .inputValidator(
+  .validator(
     z.object({
       itemId: idString,
     }),
@@ -120,7 +120,7 @@ export const fetchSchedulesForItem = createServerFn({ method: "GET" })
 // ─── Create ──────────────────────────────────────────────────────────
 
 export const createSchedule = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     z.object({
       itemId: idString,
       reminderTime: isoDatetime,
@@ -164,7 +164,7 @@ export const createSchedule = createServerFn({ method: "POST" })
 // ─── Update ──────────────────────────────────────────────────────────
 
 export const updateSchedule = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     z.object({
       id: idString,
       reminderTime: isoDatetime.optional(),
@@ -254,7 +254,7 @@ export const fillScheduleTimeZones = createServerFn({ method: "POST" }).handler(
 );
 
 export const updateReminderItem = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     z.object({
       itemId: idString,
       title: titleString.optional(),
@@ -300,7 +300,7 @@ export const updateReminderItem = createServerFn({ method: "POST" })
 // ─── Delete ──────────────────────────────────────────────────────────
 
 export const deleteSchedule = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     z.object({
       scheduleId: idString,
     }),
@@ -328,7 +328,7 @@ export const deleteSchedule = createServerFn({ method: "POST" })
 // ─── Snooze ──────────────────────────────────────────────────────────
 
 export const snoozeSchedule = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     z.object({
       scheduleId: idString,
       duration: z.enum(["5m", "15m", "1h", "tomorrow9am"]),
@@ -378,7 +378,7 @@ export const snoozeSchedule = createServerFn({ method: "POST" })
 // ─── Dismiss ─────────────────────────────────────────────────────────
 
 export const dismissSchedule = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     z.object({
       scheduleId: idString,
     }),
@@ -478,7 +478,7 @@ export const dismissSchedule = createServerFn({ method: "POST" })
 // ─── Convenience: Create Event + Schedule ────────────────────────────
 
 export const createEventWithSchedule = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     z.object({
       title: titleString,
       content: z.string().max(TEXT_MAX).optional(),
@@ -531,7 +531,7 @@ export const createEventWithSchedule = createServerFn({ method: "POST" })
 // ─── Push Subscriptions ──────────────────────────────────────────────
 
 export const subscribePush = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     z.object({
       endpoint: pushEndpoint,
       p256dh: z.string().min(1).max(255),
@@ -569,7 +569,7 @@ export const subscribePush = createServerFn({ method: "POST" })
   });
 
 export const unsubscribePush = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     z.object({
       endpoint: z.string().min(1).max(4096),
     }),

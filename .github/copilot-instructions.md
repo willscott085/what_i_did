@@ -46,7 +46,7 @@ Feature domains live in `src/features/{domain}/`, using these files as needed:
 
 ```typescript
 export const myFunction = createServerFn({ method: "GET" })
-  .inputValidator(
+  .validator(
     z.object({
       /* zod schema */
     }),
@@ -123,7 +123,7 @@ export const myFunction = createServerFn({ method: "GET" })
 - See the README for every variable and which scripts load `.env` files
 - Never commit secrets or credentials (especially AI API keys)
 - Server env vars are validated by `src/config/env.schema.mjs` (shared with `boot.mjs`) and read through `serverEnv` in `src/config/env.server.ts`; an empty string counts as unset
-- Client env vars (`VITE_*`) are in `src/config/env.client.ts` and are fixed at build time
+- Client env vars (`VITE_*`) are in `src/config/env.public.ts` and are fixed at build time
 - Document new environment variables in the README
 
 ## Key Conventions

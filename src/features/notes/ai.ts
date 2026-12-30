@@ -9,7 +9,7 @@ import { getAIProvider } from "~/features/ai/provider";
 import { idString } from "~/utils/validation";
 
 export const processNoteWithAI = createServerFn({ method: "POST" })
-  .inputValidator(z.object({ noteId: idString }))
+  .validator(z.object({ noteId: idString }))
   .handler(async ({ data }) => {
     const provider = getAIProvider();
     if (!provider) {

@@ -64,7 +64,7 @@ export async function loadServerFns<M>(modulePath: string): Promise<M> {
               : {},
           });
           const { result, error } = await storage("event-storage").run(
-            { h3Event: { req } },
+            { request: req, requestUrl: new URL(req.url) },
             () =>
               storage("start-storage-context").run(
                 {
