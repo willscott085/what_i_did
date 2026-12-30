@@ -4,7 +4,7 @@ import { PlusIcon } from "lucide-react";
 import { useMemo, useSyncExternalStore } from "react";
 import { useAppLayout } from "~/components/AppLayoutContext";
 import { ListStatus } from "~/components/ListStatus";
-import { SortableTaskList } from "~/components/SortableTaskList";
+import { SortableList } from "~/components/SortableList";
 import { TaskItem } from "~/components/TaskItem";
 import { Button } from "~/components/ui/button";
 import {
@@ -68,7 +68,7 @@ function Backlog() {
     <div className="flex min-h-full flex-col justify-center">
       <section>
         <header className="flex items-center justify-start gap-2">
-          <h2 className="pl-8 text-lg font-medium">Backlog</h2>
+          <h2 className="text-lg font-medium lg:pl-8">Backlog</h2>
           <Button
             variant="ghost"
             size="icon"
@@ -81,8 +81,8 @@ function Backlog() {
         {!tasksQuery.data && <ListStatus queries={[tasksQuery]} />}
         <div>
           {hydrated ? (
-            <SortableTaskList
-              tasks={tasks}
+            <SortableList
+              items={tasks}
               onReorder={(taskIds) => reorderTasks(taskIds)}
               onDropOnDate={handleDropOnDate}
               onDragOverDate={setDragOverDate}
@@ -100,7 +100,7 @@ function Backlog() {
                   hasReminder={itemsWithReminder.has(task.id)}
                 />
               )}
-            </SortableTaskList>
+            </SortableList>
           ) : (
             <ul>
               {tasks.map((task) => (

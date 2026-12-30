@@ -20,7 +20,6 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Task } from "~/features/tasks/types";
 
 // ─── Types ───────────────────────────────────────────────────────────
 
@@ -30,20 +29,29 @@ interface LocalDragOrder {
   forServerIds: string[];
 }
 
-interface SortableTaskListProps {
-  tasks: Task[];
-  onReorder: (taskIds: string[]) => void;
-  onDragActiveChange?: (taskId: string | null) => void;
-  onDropOnDate?: (taskId: string, date: string) => void;
+interface SortableEntry {
+  id: string;
+  sortOrder: string;
+  /** Completed items are listed last and cannot be reordered. */
+  dateCompleted?: string | null;
+}
+
+interface SortableListProps<T extends SortableEntry> {
+  items: T[];
+  /** The day this list shows. Dropping an item on it changes nothing. */
+  date?: string;
+  onReorder: (itemIds: string[]) => void;
+  onDragActiveChange?: (itemId: string | null) => void;
+  onDropOnDate?: (itemId: string, date: string) => void;
   onDragOverDate?: (date: string | null) => void;
   children: (
-    task: Task,
+    item: T,
     isDragging: boolean,
     dragAttributes: React.HTMLAttributes<HTMLElement>,
     dragListeners: DraggableSyntheticListeners,
   ) => React.ReactNode;
   completedChildren?: (
-    task: Task,
+    item: T,
     isDragging: boolean,
     dragAttributes: React.HTMLAttributes<HTMLElement>,
     dragListeners: DraggableSyntheticListeners,
@@ -52,35 +60,36 @@ interface SortableTaskListProps {
 
 // ─── Component ───────────────────────────────────────────────────────
 
-export function SortableTaskList({
-  tasks: allTasks,
+export function SortableList<T extends SortableEntry>({
+  items: allItems,
+  date,
   onReorder,
   onDragActiveChange,
   onDropOnDate,
   onDragOverDate,
   children,
   completedChildren,
-}: SortableTaskListProps) {
-  const incompleteTasks = useMemo(
+}: SortableListProps<T>) {
+  const incompleteItems = useMemo(
     () =>
-      allTasks
+      allItems
         .filter((t) => !t.dateCompleted)
         // By byte, as the database does. Ties keep the server's order.
         .sort((a, b) =>
           a.sortOrder < b.sortOrder ? -1 : a.sortOrder > b.sortOrder ? 1 : 0,
         ),
-    [allTasks],
+    [allItems],
   );
-  const completedTasks = useMemo(
-    () => allTasks.filter((t) => !!t.dateCompleted),
-    [allTasks],
+  const completedItems = useMemo(
+    () => allItems.filter((t) => !!t.dateCompleted),
+    [allItems],
   );
 
   // Local override for ordering — set synchronously during drag
   const [localOrder, setLocalOrder] = useState<LocalDragOrder | null>(null);
   const serverIds = useMemo(
-    () => incompleteTasks.map((t) => t.id),
-    [incompleteTasks],
+    () => incompleteItems.map((t) => t.id),
+    [incompleteItems],
   );
 
   // Use local override only if server data hasn't changed since the drag
@@ -89,9 +98,9 @@ export function SortableTaskList({
       ? localOrder.ids
       : serverIds;
 
-  const taskMap = useMemo(
-    () => new Map(allTasks.map((t) => [t.id, t])),
-    [allTasks],
+  const itemMap = useMemo(
+    () => new Map(allItems.map((t) => [t.id, t])),
+    [allItems],
   );
 
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -149,6 +158,11 @@ export function SortableTaskList({
 
       const { active, over } = event;
 
+      if (calDate && calDate === date) {
+        setLocalOrder(null);
+        return;
+      }
+
       // Drop on calendar date
       if (calDate && draggedId) {
         setLocalOrder({
@@ -175,6 +189,7 @@ export function SortableTaskList({
     },
     [
       activeId,
+      date,
       ids,
       serverIds,
       onReorder,
@@ -204,7 +219,7 @@ export function SortableTaskList({
     };
   }, []);
 
-  const activeTask = activeId ? taskMap.get(activeId) : null;
+  const activeItem = activeId ? itemMap.get(activeId) : null;
 
   return (
     <DndContext
@@ -215,14 +230,14 @@ export function SortableTaskList({
     >
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>
         {ids.map((id) => {
-          const task = taskMap.get(id);
-          if (!task) return null;
+          const item = itemMap.get(id);
+          if (!item) return null;
           return (
             <SortableItem key={id} id={id}>
               {({ isDragging, attributes, listeners }) =>
                 children(
-                  task,
-                  isDragging || task.id === activeId,
+                  item,
+                  isDragging || item.id === activeId,
                   attributes,
                   listeners,
                 )
@@ -233,19 +248,19 @@ export function SortableTaskList({
       </SortableContext>
 
       <DragOverlay dropAnimation={null}>
-        {activeTask ? children(activeTask, true, {}, undefined) : null}
+        {activeItem ? children(activeItem, true, {}, undefined) : null}
       </DragOverlay>
 
       {/* Completed section — draggable (for cross-date drops) but not sortable */}
-      {completedTasks.length > 0 && (
+      {completedItems.length > 0 && (
         <div>
-          {completedTasks.map((task) => (
-            <DraggableCompletedItem key={task.id} id={task.id}>
+          {completedItems.map((item) => (
+            <DraggableCompletedItem key={item.id} id={item.id}>
               {({ isDragging, attributes, listeners }) => {
                 const render = completedChildren ?? children;
                 return render(
-                  task,
-                  isDragging || task.id === activeId,
+                  item,
+                  isDragging || item.id === activeId,
                   attributes,
                   listeners,
                 );

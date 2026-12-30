@@ -2,7 +2,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor, act } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import { createElement, type ReactNode } from "react";
-import { useCreateNote, useUpdateNote, useDeleteNote } from "./mutations";
+import {
+  useCreateNote,
+  useDeleteNote,
+  useIsGeneratingTitle,
+  useMoveNoteToDate,
+  useProcessNoteWithAI,
+  useReorderNotes,
+  useUpdateNote,
+} from "./mutations";
 import { notesQueryKeys } from "./consts";
 import { Note, PaginatedNotes } from "./types";
 
@@ -13,11 +21,14 @@ vi.mock("./server", () => ({
   reorderNotes: vi.fn(),
 }));
 
+vi.mock("./ai", () => ({ processNoteWithAI: vi.fn() }));
+
 vi.mock("sonner", () => ({
   toast: { error: vi.fn(), success: vi.fn() },
 }));
 
-import { createNote, updateNote, deleteNote } from "./server";
+import { processNoteWithAI } from "./ai";
+import { createNote, deleteNote, reorderNotes, updateNote } from "./server";
 import { toast } from "sonner";
 
 const mockedCreateNote = vi.mocked(createNote);
@@ -262,5 +273,85 @@ describe("useDeleteNote", () => {
     expect(mockedDeleteNote).toHaveBeenCalledWith({
       data: { noteId: "nte_1" },
     });
+  });
+});
+
+describe("day list order", () => {
+  const DAY = "2026-04-19";
+  const read = (date = DAY) =>
+    queryClient.getQueryData<Note[]>(notesQueryKeys.byDate(date));
+
+  beforeEach(() => {
+    seedDateNotes(DAY, [
+      makeFakeNote({ id: "a", sortOrder: "a0" }),
+      makeFakeNote({ id: "b", sortOrder: "a1" }),
+    ]);
+    seedDateNotes("2026-04-20", [makeFakeNote({ id: "c", sortOrder: "a5" })]);
+  });
+
+  it("reorders at once, and restores the order on failure", async () => {
+    let fail = (_: Error) => {};
+    vi.mocked(reorderNotes).mockReturnValue(
+      new Promise((_, reject) => (fail = reject)) as never,
+    );
+    const { result } = renderHook(() => useReorderNotes(), { wrapper });
+
+    act(() => result.current.mutate(["b", "a"]));
+    await waitFor(() =>
+      expect(read()?.map((n) => [n.id, n.sortOrder])).toEqual([
+        ["a", "a1"],
+        ["b", "a0"],
+      ]),
+    );
+    expect(read("2026-04-20")?.[0].sortOrder).toBe("a5");
+
+    act(() => fail(new Error("offline")));
+    await waitFor(() =>
+      expect(read()?.map((n) => n.sortOrder)).toEqual(["a0", "a1"]),
+    );
+  });
+
+  it("takes a moved note off its day, and restores it on failure", async () => {
+    let fail = (_: Error) => {};
+    mockedUpdateNote.mockReturnValue(
+      new Promise((_, reject) => (fail = reject)) as never,
+    );
+    const { result } = renderHook(() => useMoveNoteToDate(), { wrapper });
+
+    act(() => result.current.mutate({ id: "a", date: "2026-04-20" }));
+    await waitFor(() => expect(read()?.map((n) => n.id)).toEqual(["b"]));
+
+    act(() => fail(new Error("offline")));
+    await waitFor(() => expect(read()?.map((n) => n.id)).toEqual(["a", "b"]));
+  });
+});
+
+describe("useIsGeneratingTitle", () => {
+  it.each([
+    ["a long note without a title", {}, true],
+    ["a note with a title", { title: "Mine" }, false],
+    ["a note too short for a title", { content: "Short" }, false],
+    ["another note", { id: "nte_2" }, false],
+  ])("is right for %s", async (_name, overrides, expected) => {
+    vi.mocked(processNoteWithAI).mockReturnValue(
+      new Promise(() => {}) as never,
+    );
+    const note = makeFakeNote({
+      title: "",
+      content: "x".repeat(81),
+      ...overrides,
+    });
+    const { result } = renderHook(
+      () => ({
+        process: useProcessNoteWithAI(),
+        generating: useIsGeneratingTitle(note),
+      }),
+      { wrapper },
+    );
+    expect(result.current.generating).toBe(false);
+
+    act(() => result.current.process.mutate("nte_1"));
+    await waitFor(() => expect(result.current.process.isPending).toBe(true));
+    await waitFor(() => expect(result.current.generating).toBe(expected));
   });
 });

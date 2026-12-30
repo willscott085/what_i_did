@@ -8,10 +8,10 @@ import {
   searchNotes,
 } from "./server";
 
-export const fetchNotesQueryOptions = (page = 1) =>
+export const fetchNotesQueryOptions = (page = 1, tagIds?: string[]) =>
   queryOptions({
-    queryKey: notesQueryKeys.paginated(page),
-    queryFn: () => fetchNotes({ data: { page, limit: 50 } }),
+    queryKey: notesQueryKeys.paginated(page, tagIds),
+    queryFn: () => fetchNotes({ data: { page, limit: 50, tagIds } }),
   });
 
 export const fetchNotesForDateQueryOptions = (date: string) =>

@@ -6,6 +6,7 @@ import { redactDbError } from "~/db/errors";
 import { items, itemMetadata } from "~/db/schema";
 import { DEFAULT_USER_ID } from "~/db/user";
 import { getAIProvider } from "~/features/ai/provider";
+import { AI_TITLE_MIN_CONTENT } from "~/features/notes/consts";
 import { idString } from "~/utils/validation";
 
 export const processNoteWithAI = createServerFn({ method: "POST" })
@@ -38,7 +39,7 @@ export const processNoteWithAI = createServerFn({ method: "POST" })
     // Short one-liners don't need a summary title
     const saveTitle = async () => {
       const untitled = !note.title || note.title === "Untitled";
-      if (!untitled || content.length <= 80) return;
+      if (!untitled || content.length <= AI_TITLE_MIN_CONTENT) return;
 
       const title = await provider.generateTitle(content);
       // The user may have typed a title while this was being generated.

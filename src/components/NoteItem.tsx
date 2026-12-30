@@ -5,6 +5,7 @@ import {
   ChevronRightIcon,
   BellIcon,
   GripVertical,
+  LoaderCircleIcon,
   PencilIcon,
   StickyNoteIcon,
   Trash2Icon,
@@ -17,7 +18,10 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "~/components/ui/tooltip";
-import { useDeleteNote } from "~/features/notes/mutations";
+import {
+  useDeleteNote,
+  useIsGeneratingTitle,
+} from "~/features/notes/mutations";
 import { useIsTruncated } from "~/hooks/useIsTruncated";
 import { Note } from "~/features/notes/types";
 
@@ -44,6 +48,7 @@ export function NoteItem({
 }: NoteItemProps) {
   const [expanded, setExpanded] = useState(false);
   const { mutate: deleteNoteMutation } = useDeleteNote();
+  const isGeneratingTitle = useIsGeneratingTitle(note);
 
   const noteTags = note.tags ?? [];
   const hasTitle = !!note.title;
@@ -64,14 +69,14 @@ export function NoteItem({
         isDragging && "z-10 scale-105 opacity-80",
       )}
     >
-      <div className="flex min-w-0 items-start gap-2">
+      <div className="-mr-3.5 flex min-w-0 items-start lg:mr-0 lg:gap-2">
         {/* Drag Handle */}
-        <div className="flex h-7.5 items-center">
+        <div className="flex h-11 items-center lg:h-7.5">
           <button
             type="button"
             {...dragAttributes}
             {...dragListeners}
-            className="hover-show -ml-2 cursor-grab touch-none p-2 text-(--task-drag-handle) transition-opacity group-hover/task:opacity-100 hover:text-(--task-drag-handle-hover)"
+            className="hover-show -ml-4 flex size-11 cursor-grab touch-none items-center justify-center text-(--task-drag-handle) transition-opacity group-hover/task:opacity-100 hover:text-(--task-drag-handle-hover) lg:-ml-2 lg:size-8"
             aria-label="Drag to reorder"
           >
             <GripVertical className="size-4" />
@@ -79,7 +84,7 @@ export function NoteItem({
         </div>
 
         {/* Note icon */}
-        <div className="flex h-7.5 items-center">
+        <div className="flex size-11 shrink-0 items-center justify-center lg:h-7.5 lg:w-auto">
           <StickyNoteIcon className="text-muted-foreground/50 size-5" />
         </div>
 
@@ -100,15 +105,23 @@ export function NoteItem({
                 aria-label="Has reminder"
               />
             )}
+            {isGeneratingTitle && (
+              <span role="status" title="Generating a title…">
+                <LoaderCircleIcon
+                  className="text-muted-foreground/60 size-3.5 animate-spin"
+                  aria-label="Generating a title"
+                />
+              </span>
+            )}
             {hasTitle ? (
               <span
-                className="flex h-7.5 min-w-0 flex-1 items-center truncate text-sm"
+                className="flex h-11 min-w-0 flex-1 items-center truncate text-sm lg:h-7.5"
                 title={note.title!}
               >
                 {note.title}
               </span>
             ) : (
-              <span className="text-muted-foreground flex h-7.5 min-w-0 flex-1 items-center truncate text-sm">
+              <span className="text-muted-foreground flex h-11 min-w-0 flex-1 items-center truncate text-sm lg:h-7.5">
                 {note.content}
               </span>
             )}
@@ -139,11 +152,11 @@ export function NoteItem({
 
         {/* Expand/collapse toggle */}
         {note.content && (
-          <div className="flex h-7.5 items-center">
+          <div className="flex h-11 items-center lg:h-7.5">
             <button
               type="button"
               onClick={() => setExpanded(!expanded)}
-              className="text-muted-foreground hover:text-foreground hover-show shrink-0 p-2 transition-opacity group-hover/task:opacity-100"
+              className="text-muted-foreground hover:text-foreground hover-show flex size-11 shrink-0 items-center justify-center transition-opacity group-hover/task:opacity-100 lg:size-8"
               aria-label={expanded ? "Collapse note" : "Expand note"}
             >
               {expanded ? (
@@ -157,11 +170,11 @@ export function NoteItem({
 
         {/* Action buttons */}
         {onEdit && (
-          <div className="flex h-7.5 items-center">
+          <div className="flex h-11 items-center lg:h-7.5">
             <Button
               type="button"
               variant="ghost"
-              size="icon-sm"
+              size="icon-row"
               className="hover-show group-hover/task:opacity-100"
               onClick={() => onEdit(note)}
               aria-label="Edit note"
@@ -170,11 +183,11 @@ export function NoteItem({
             </Button>
           </div>
         )}
-        <div className="flex h-7.5 items-center">
+        <div className="flex h-11 items-center lg:h-7.5">
           <Button
             type="button"
             variant="ghost"
-            size="icon-sm"
+            size="icon-row"
             className="hover:text-destructive hover-show group-hover/task:opacity-100"
             onClick={handleDelete}
             aria-label="Delete note"
