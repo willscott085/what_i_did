@@ -1,22 +1,10 @@
 import { http, HttpResponse } from "msw";
 
-export const handlers = [
-  http.get("http://localhost:55001/api/tasks", () => {
-    return HttpResponse.json([
-      {
-        id: "tsk_001",
-        title: "Initialise What I Did task manager project",
-        notes: null,
-        dateCreated: "2025-10-05T16:05:00Z",
-        dateCompleted: "2025-10-05T19:42:52.209Z",
-        startDate: null,
-        userId: "1",
-        parentTaskId: null,
-        sortOrder: "a0",
-        subtaskCount: 0,
-        completedSubtaskCount: 0,
-        tags: [],
-      },
-    ]);
-  }),
-];
+/** What the xAI API answers with. The app calls no other outside service. */
+export function xaiReply(content: string) {
+  return HttpResponse.json({ choices: [{ message: { content } }] });
+}
+
+export const XAI_URL = "https://api.x.ai/v1/chat/completions";
+
+export const handlers = [http.post(XAI_URL, () => xaiReply("A mocked reply"))];

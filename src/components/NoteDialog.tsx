@@ -56,6 +56,7 @@ export function NoteDialog({
               ...t,
               description: null,
               color: null,
+              datePinned: null,
               userId: "1",
               dateCreated: note.dateCreated,
               updatedAt: note.dateCreated,

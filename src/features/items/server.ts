@@ -110,6 +110,28 @@ export async function insertItem(
   return created;
 }
 
+// ─── Reorder ─────────────────────────────────────────────────────────
+
+/** Number a user's items of one type in the given order. */
+export async function reorderItems(
+  userId: string,
+  type: ItemType,
+  ids: string[],
+) {
+  const newKeys = generateNKeysBetween(null, null, ids.length);
+
+  const valuesList = sql.join(
+    ids.map((id, i) => sql`(${id}, ${newKeys[i]})`),
+    sql`, `,
+  );
+
+  await db.execute(
+    sql`UPDATE items SET sort_order = v.sort_order
+        FROM (VALUES ${valuesList}) AS v(id, sort_order)
+        WHERE items.id = v.id AND items.user_id = ${userId} AND items.type = ${type}`,
+  );
+}
+
 // ─── Content length ──────────────────────────────────────────────────
 
 /**

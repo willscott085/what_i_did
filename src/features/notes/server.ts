@@ -4,7 +4,11 @@ import z from "zod";
 import { db } from "~/db";
 import { items, itemTags, itemMetadata } from "~/db/schema";
 import { DEFAULT_USER_ID } from "~/db/user";
-import { checkContentLength, insertItem } from "~/features/items/server";
+import {
+  checkContentLength,
+  insertItem,
+  reorderItems,
+} from "~/features/items/server";
 import { TagSummary } from "~/features/items/types";
 import {
   NOTE_CONTENT_MAX,
@@ -29,6 +33,14 @@ const noteColumns = {
   ),
 };
 
+/** One condition per tag: a note must have all of them. */
+function hasTags(tagIds: string[] = []) {
+  return tagIds.map(
+    (tagId) =>
+      sql`EXISTS (SELECT 1 FROM item_tags WHERE item_tags.item_id = "items"."id" AND item_tags.tag_id = ${tagId})`,
+  );
+}
+
 // ─── List & Fetch ────────────────────────────────────────────────────
 
 export const fetchNotes = createServerFn({ method: "GET" })
@@ -36,22 +48,28 @@ export const fetchNotes = createServerFn({ method: "GET" })
     z.object({
       page: z.number().int().min(1).default(1),
       limit: z.number().int().min(1).max(100).default(50),
+      tagIds: tagIdList.optional(),
     }),
   )
   .handler(async ({ data }) => {
     const offset = (data.page - 1) * data.limit;
+    const matches = and(
+      eq(items.userId, DEFAULT_USER_ID),
+      eq(items.type, "note"),
+      ...hasTags(data.tagIds),
+    );
 
     const [countResult] = await db
       .select({ count: sql<number>`COUNT(*)` })
       .from(items)
-      .where(and(eq(items.userId, DEFAULT_USER_ID), eq(items.type, "note")));
+      .where(matches);
 
     const total = Number(countResult?.count ?? 0);
 
     const noteList = await db
       .select(noteColumns)
       .from(items)
-      .where(and(eq(items.userId, DEFAULT_USER_ID), eq(items.type, "note")))
+      .where(matches)
       .orderBy(desc(items.dateUpdated), asc(items.id))
       .limit(data.limit)
       .offset(offset);
@@ -233,6 +251,19 @@ export const updateNote = createServerFn({ method: "POST" })
     return result;
   });
 
+// ─── Reorder ─────────────────────────────────────────────────────────
+
+export const reorderNotes = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      noteIds: z.array(idString).min(1).max(10_000),
+    }),
+  )
+  .handler(async ({ data }) => {
+    console.info(`Reordering ${data.noteIds.length} notes...`);
+    await reorderItems(DEFAULT_USER_ID, "note", data.noteIds);
+  });
+
 // ─── Delete ──────────────────────────────────────────────────────────
 
 export const deleteNote = createServerFn({ method: "POST" })
@@ -268,11 +299,6 @@ export const searchNotes = createServerFn({ method: "GET" })
     const tsQuery = sql`plainto_tsquery('english', ${data.query})`;
     const likePattern = `%${data.query}%`;
 
-    const hasTags = (data.tagIds ?? []).map(
-      (tagId) =>
-        sql`EXISTS (SELECT 1 FROM item_tags WHERE item_tags.item_id = "items"."id" AND item_tags.tag_id = ${tagId})`,
-    );
-
     return db
       .select({
         ...noteColumns,
@@ -295,7 +321,7 @@ export const searchNotes = createServerFn({ method: "GET" })
             OR "items"."content" ILIKE ${likePattern}
             OR "items"."title" ILIKE ${likePattern}
           )`,
-          ...hasTags,
+          ...hasTags(data.tagIds),
         ),
       )
       .orderBy(sql`rank DESC`, asc(items.id))

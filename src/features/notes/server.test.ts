@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { itemMetadata, items, itemTags, tags } from "~/db/schema";
+import { XAI_URL, xaiReply } from "~/tests/mock/handlers";
 import { server as network } from "~/tests/mock/node";
 import { db, loadServerFns, resetDb } from "~/tests/server-harness";
 import type * as AI from "./ai";
@@ -15,9 +16,9 @@ vi.hoisted(() => {
   process.env.AI_API_KEY = "test-key";
 });
 
-const { searchNotes } = await loadServerFns<typeof Notes>(
-  "~/features/notes/server",
-);
+const { fetchNotes, reorderNotes, searchNotes } = await loadServerFns<
+  typeof Notes
+>("~/features/notes/server");
 const { processNoteWithAI } = await loadServerFns<typeof AI>(
   "~/features/notes/ai",
 );
@@ -46,7 +47,7 @@ async function insertItem(
 
 beforeEach(resetDb);
 
-describe("searchNotes with tags", () => {
+describe("tag filter", () => {
   beforeEach(async () => {
     for (const id of ["home", "work"]) {
       await db.insert(tags).values({
@@ -76,6 +77,17 @@ describe("searchNotes with tags", () => {
     expect(await search(["home"])).toEqual(["both", "home-only"]);
   });
 
+  it("filters the full list, and counts only the matches", async () => {
+    const list = async (tagIds?: string[]) => {
+      const page = await fetchNotes({ data: { page: 1, limit: 1, tagIds } });
+      return { total: page.total, pages: page.totalPages };
+    };
+
+    expect(await list()).toEqual({ total: 4, pages: 4 });
+    expect(await list(["home"])).toEqual({ total: 3, pages: 3 });
+    expect(await list(["home", "work"])).toEqual({ total: 2, pages: 2 });
+  });
+
   it("requires every tag", async () => {
     expect(await search(["home", "work"])).toEqual(["both"]);
   });
@@ -85,22 +97,42 @@ describe("searchNotes with tags", () => {
   });
 });
 
+describe("reorderNotes", () => {
+  it("numbers only the user's notes, in the given order", async () => {
+    await insertItem("a", { sortOrder: "a0" });
+    await insertItem("b", { sortOrder: "a1" });
+    await insertItem("a-task", { type: "task", sortOrder: "Zz" });
+    await insertItem("not-mine", { userId: "2", sortOrder: "Zz" });
+
+    await reorderNotes({ data: { noteIds: ["b", "a-task", "not-mine", "a"] } });
+
+    const rows = await db
+      .select({ id: items.id, sortOrder: items.sortOrder })
+      .from(items)
+      .orderBy(items.id);
+    expect(rows).toEqual([
+      { id: "a", sortOrder: "a3" },
+      { id: "a-task", sortOrder: "Zz" },
+      { id: "b", sortOrder: "a0" },
+      { id: "not-mine", sortOrder: "Zz" },
+    ]);
+  });
+});
+
 describe("processNoteWithAI", () => {
   const LONG = "Water the garden before the heat arrives. ".repeat(3);
 
   /** Stands in for xAI. `onTitle` answers the title request. */
   function mockAI(onTitle: () => Promise<Response | string>) {
     network.use(
-      http.post("https://api.x.ai/v1/chat/completions", async ({ request }) => {
+      http.post(XAI_URL, async ({ request }) => {
         const { messages } = (await request.json()) as {
           messages: { content: string }[];
         };
         const reply = messages[1].content.startsWith("Generate a title")
           ? await onTitle()
           : '["garden","heat"]';
-        return typeof reply === "string"
-          ? HttpResponse.json({ choices: [{ message: { content: reply } }] })
-          : reply;
+        return typeof reply === "string" ? xaiReply(reply) : reply;
       }),
     );
   }

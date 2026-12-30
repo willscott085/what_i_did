@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { PlusIcon, SearchIcon } from "lucide-react";
+import { PinIcon, PlusIcon, SearchIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { ListStatus } from "~/components/ListStatus";
 import { Button } from "~/components/ui/button";
@@ -48,7 +48,7 @@ function Tags() {
     <div className="flex min-h-full flex-col justify-center">
       <section>
         <header className="flex items-center justify-start gap-2">
-          <h2 className="pl-8 text-lg font-medium">Tags</h2>
+          <h2 className="text-lg font-medium lg:pl-8">Tags</h2>
           <Button
             variant="ghost"
             size="icon"
@@ -63,7 +63,7 @@ function Tags() {
         </header>
 
         {adding && (
-          <div className="mt-2 pl-8">
+          <div className="mt-2 lg:pl-8">
             <Input
               ref={addInputRef}
               aria-label="New tag name"
@@ -83,8 +83,8 @@ function Tags() {
           </div>
         )}
 
-        <div className="relative mt-4 pl-8">
-          <SearchIcon className="text-muted-foreground absolute top-1/2 left-10 size-4 -translate-y-1/2" />
+        <div className="relative mt-4 lg:pl-8">
+          <SearchIcon className="text-muted-foreground absolute top-1/2 left-2 size-4 -translate-y-1/2 lg:left-10" />
           <Input
             aria-label="Search tags"
             placeholder="Search tags…"
@@ -97,19 +97,22 @@ function Tags() {
         {!tagsQuery.data ? (
           <ListStatus queries={[tagsQuery]} />
         ) : filtered.length === 0 ? (
-          <p className="text-muted-foreground mt-8 pl-8 text-sm">
+          <p className="text-muted-foreground mt-8 text-sm lg:pl-8">
             {search ? "No tags match your search." : "No tags yet."}
           </p>
         ) : (
-          <div className="mt-6 flex flex-wrap gap-2 pl-8">
+          <div className="mt-6 flex flex-wrap gap-2 lg:pl-8">
             {filtered.map((tag) => (
               <Link
                 key={tag.id}
                 to="/tag/$tagId"
                 params={{ tagId: tag.id }}
-                className="text-muted-foreground bg-muted hover:bg-muted/80 rounded-md px-3 py-1.5 text-sm transition-colors"
+                className="text-muted-foreground bg-muted hover:bg-muted/80 inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors"
               >
                 {tag.name}
+                {tag.datePinned && (
+                  <PinIcon className="size-3" aria-label="Pinned" />
+                )}
               </Link>
             ))}
           </div>

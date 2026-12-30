@@ -31,6 +31,7 @@ function makeFakeTag(overrides: Partial<Tag> = {}): Tag {
     name: "Work",
     description: null,
     color: null,
+    datePinned: null,
     userId: "1",
     dateCreated: "2026-01-01T00:00:00Z",
     updatedAt: "2026-01-01T00:00:00Z",
@@ -220,6 +221,25 @@ describe("useUpdateTag", () => {
       // name and description should be unchanged since they weren't in the patch
       expect(byTag?.tag?.name).toBe("Work");
       expect(byTag?.tag?.description).toBe("Original desc");
+    });
+  });
+});
+
+describe("pinning", () => {
+  it.each([
+    [true, expect.any(String)],
+    [false, null],
+  ])("sends pinned=%s and shows it at once", async (pinned, datePinned) => {
+    seedTags([makeFakeTag({ datePinned: pinned ? null : "2026-01-01" })]);
+    mockedUpdateTag.mockReturnValue(new Promise(() => {}) as never);
+    const { result } = renderHook(() => useUpdateTag(), { wrapper });
+
+    act(() => result.current.mutate({ id: "tag_1", pinned }));
+
+    await waitFor(() => expect(getTags()?.[0].datePinned).toEqual(datePinned));
+    expect(getTags()?.[0]).not.toHaveProperty("pinned");
+    expect(mockedUpdateTag).toHaveBeenCalledWith({
+      data: { id: "tag_1", pinned },
     });
   });
 });

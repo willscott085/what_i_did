@@ -13,6 +13,21 @@ At the end of every phase or sub-phase, the assistant's reply must include a **"
 
 Keep it short and focused on the delta introduced by the phase — don't re-describe existing behavior.
 
+## Current Status (30 December 2026)
+
+| Phase                   | Status                                       |
+| ----------------------- | -------------------------------------------- |
+| 1 to 6F                 | Done                                         |
+| 7: Notes and AI         | Done                                         |
+| 8: Unified items        | Done                                         |
+| 9: Reminders            | Done                                         |
+| 10: Keyboard shortcuts  | Not started                                  |
+| 11: Mobile              | Built; only checks on a real iPhone are open |
+| 12: Multi-user and auth | Future                                       |
+| 13: Loose features      | Open list; add ideas here at any time        |
+
+**Outside the phases:** an architecture review with fixes (PR #26), then dependency upgrades including Vite 8, zod 4 and Vitest 5 (PRs #27 to #31). `src/config/env.client.ts` is now `env.public.ts`.
+
 ## Key Decisions
 
 | Decision        | Choice                                                     | Rationale                                                                                                                                                                                                            |
@@ -350,24 +365,24 @@ Before merging a new feature, walk through this checklist:
 
 ---
 
-## Phase 7: Notes System + AI Integration
+## Phase 7: Notes System + AI Integration ✅
 
 > Quick-capture notes with Tiptap editing, AI auto-titling via Grok, and keyword search. Notes share the same tag pool as tasks via a separate `noteTags` junction table. Notes display in day view, tag view, and a dedicated `/notes` route.
 
 ### 7A: Database & Feature Scaffold
 
-- [ ] Add to `src/db/schema.ts`:
+- [x] Add to `src/db/schema.ts`: — _Replaced by the `items` tables in Phase 8_
   - `notes`: id (`nte_` prefix), content (text, markdown from Tiptap), title (text, nullable — user-provided or AI-generated), date (text, nullable — display date for day view, updated by drag-to-calendar), sortOrder (integer, default 0), userId, dateCreated, dateUpdated
   - `noteTags`: noteId (FK → notes.id CASCADE), tagId (FK → tags.id CASCADE), composite PK — mirrors `taskTags` pattern, same tags pool
   - `noteMetadata`: noteId (FK → notes.id CASCADE, PK — one-to-one), keywords (text, nullable — AI-generated comma-separated search terms), embedding (blob, nullable — future vector search)
-- [ ] Add relations: `notesRelations` (many noteTags, one noteMetadata), `noteTagsRelations`, `noteMetadataRelations`. Update `tagsRelations` to include `noteTags`
-- [ ] Generate migration (`pnpm db:generate`), run it (`pnpm db:migrate`)
-- [ ] Create `src/features/notes/` — types, consts, server, queries, mutations
-- [ ] Update `src/db/seed.ts` with sample notes, note-tag relationships, and noteMetadata
+- [x] Add relations: `notesRelations` (many noteTags, one noteMetadata), `noteTagsRelations`, `noteMetadataRelations`. Update `tagsRelations` to include `noteTags` — _Replaced by the `items` relations in Phase 8_
+- [x] Generate migration (`pnpm db:generate`), run it (`pnpm db:migrate`)
+- [x] Create `src/features/notes/` — types, consts, server, queries, mutations
+- [x] Update `src/db/seed.ts` with sample notes, note-tag relationships, and noteMetadata
 
 ### 7B: Server Functions
 
-- [ ] CRUD in `src/features/notes/server.ts`:
+- [x] CRUD in `src/features/notes/server.ts`:
   - `fetchNotes(userId, { page, limit })` — paginated, 50/page, ordered by dateUpdated DESC. Returns `{ notes, total, page, totalPages }`
   - `fetchNotesForDate(userId, date)` — notes where `date` = given date, ordered by sortOrder
   - `fetchNotesByTag(userId, tagId)` — notes with a specific tag (mirrors `fetchTasksByTag`)
@@ -377,22 +392,22 @@ Before merging a new feature, walk through this checklist:
   - `deleteNote(noteId)` — hard delete (CASCADE handles noteTags + noteMetadata)
   - `reorderNotes(noteIds)` — batch reorder by position (mirrors `reorderTasks`)
   - `searchNotes(userId, query, tagIds?)` — PostgreSQL full-text search (`tsvector`/`tsquery`) + optional tag filter
-- [ ] Set up PostgreSQL full-text search on notes:
+- [x] Set up PostgreSQL full-text search on notes: — _Uses `to_tsvector()` at query time_
   - `tsvector` column on notes or use `to_tsvector()` at query time on content + title + keywords
   - `searchNotes` uses `plainto_tsquery` with `ts_rank` for relevance ranking
   - Combine with tag filtering via `noteTags` join
 
 ### 7C: AI Integration (Provider-Agnostic)
 
-- [ ] Create `src/features/ai/`:
+- [x] Create `src/features/ai/`: — _Calls the xAI API with `fetch`, not the `openai` package_
   - `types.ts` — `AIProvider` interface: `generateTitle(content)`, `generateKeywords(content)`
   - `xai.ts` — xAI/Grok implementation using `openai` npm package with base URL `https://api.x.ai/v1`
   - `provider.ts` — factory function `getAIProvider()` reads `AI_PROVIDER` env var, returns implementation
   - Easy to add `openai.ts`, `ollama.ts`, `anthropic.ts` by implementing the interface
-- [ ] Add env vars to `src/config/env.server.ts`:
+- [x] Add env vars to `src/config/env.server.ts`: — _Now validated in `src/config/env.schema.mjs`_
   - `AI_API_KEY` (optional — AI features degrade gracefully if missing)
   - `AI_PROVIDER` (optional, default: `xai`)
-- [ ] `processNoteWithAI(noteId)` server function — fire-and-forget after save:
+- [x] `processNoteWithAI(noteId)` server function — fire-and-forget after save:
   - **Title**: only generated if `note.title` is null/empty (user-provided title never overwritten)
   - **Keywords**: always generated — 5-10 terms including synonyms, related concepts, contextual terms
   - Updates `notes.title` (if was null) and `noteMetadata.keywords`
@@ -400,41 +415,41 @@ Before merging a new feature, walk through this checklist:
 
 ### 7D: UI Components
 
-- [ ] Install Tiptap: `@tiptap/react`, `@tiptap/starter-kit`, `@tiptap/pm`
+- ~~Install Tiptap: `@tiptap/react`, `@tiptap/starter-kit`, `@tiptap/pm`~~ — _Dropped: a Markdown editor (`MarkdownEditor.tsx`) was built instead_
   - Markdown serialization for storage (store as markdown, edit as rich text)
-- [ ] Build `src/components/NoteItem.tsx` — mirrors TaskItem layout:
+- [x] Build `src/components/NoteItem.tsx` — mirrors TaskItem layout: — _The "Processing..." state is a small spinner next to the note_
   - Drag handle (`GripVertical`, visible on hover — same as TaskItem)
   - Note icon (`StickyNote` or `FileText` from lucide) instead of checkbox
   - Title as primary text (AI-generated or user-provided, "Processing..." while AI pending)
   - Content truncated to 1-2 lines (`line-clamp-2`), chevron expands full content inline
   - Tag badges (same styling as TaskItem)
   - Edit button → NoteDialog, Delete button
-- [ ] Build `src/components/NoteDialog.tsx` — create/edit dialog:
+- [x] Build `src/components/NoteDialog.tsx` — create/edit dialog: — _Uses `MarkdownEditor`, not Tiptap_
   - Content: Tiptap editor (main field, autofocus)
   - Title: text input (optional — placeholder "AI will generate a title")
   - Date: date input (pre-filled from context)
   - Tags: `TagMultiSelect` (reused directly)
   - On create: save, trigger AI if no title
   - On edit: update, re-trigger AI if content changed and title was AI-generated
-- [ ] Hot corner button — fixed bottom-right, muted gray, `StickyNote` icon:
+- [x] Hot corner button — fixed bottom-right, muted gray, `StickyNote` icon: — _Desktop only_
   - On `/day/$date` → pre-fills date
   - On `/tag/$tagId` → pre-fills tag
   - Keyboard shortcut: Cmd/Ctrl+N with same context rules
 
 ### 7E: Routes & View Integration
 
-- [ ] Update `src/components/DayView.tsx`:
+- [x] Update `src/components/DayView.tsx`:
   - Fetch notes for date alongside tasks
   - Render notes section (each as `NoteItem`) with drag-drop reordering
   - Drag note to calendar date → updates `date` field
-- [ ] Update `src/routes/_app/tag/$tagId.tsx`:
+- [x] Update `src/routes/_app/tag/$tagId.tsx`:
   - Fetch + render notes by tag alongside tasks
-- [ ] Add `/notes` route (`src/routes/_app/notes.tsx`):
+- [x] Add `/notes` route (`src/routes/_app/notes.tsx`):
   - Search bar (full-text search, debounced)
   - Tag filter (multi-select)
   - Paginated note list: 50 per page, ordered by dateUpdated DESC
   - Each result as `NoteItem`
-- [ ] Update app layout (`src/routes/_app.tsx`):
+- [x] Update app layout (`src/routes/_app.tsx`):
   - "Notes" nav link
   - Note dialog state in `AppLayoutContext`
   - Hot corner button
@@ -442,10 +457,10 @@ Before merging a new feature, walk through this checklist:
 
 ### 7F: Testing & Verification
 
-- [ ] Unit tests: `src/features/notes/mutations.test.ts`, `src/features/ai/xai.test.ts`
-- [ ] E2E: `e2e/notes.spec.ts` — create note, verify in day view, expand, search
-- [ ] **Verify**: `pnpm typecheck`, `pnpm test`, `pnpm test:e2e` all pass
-- [ ] **Verify**: `pnpm db:seed` creates sample notes with tags and metadata
+- [x] Unit tests: `src/features/notes/mutations.test.ts`, `src/features/ai/xai.test.ts`
+- [x] E2E: `e2e/notes.spec.ts` — create note, verify in day view, expand, search — _Also reorder and tag filter_
+- [x] **Verify**: `pnpm typecheck`, `pnpm test`, `pnpm test:e2e` all pass
+- [x] **Verify**: `pnpm db:seed` creates sample notes with tags and metadata
 
 ### Decisions
 
@@ -473,7 +488,7 @@ Before merging a new feature, walk through this checklist:
 
 ---
 
-## Phase 8: Unified Items Architecture (Migration)
+## Phase 8: Unified Items Architecture (Migration) ✅
 
 > Migrate from separate `tasks`/`notes` tables to a single `items` table with a `type` column. This unifies the data layer — tasks, notes, and the new event type all become items. All existing pages, routes, and UI components remain separate. Data is migrated without loss.
 
@@ -489,7 +504,7 @@ The app has a small dataset, the schema is young, and we're about to add a third
 
 ### 8A: New Schema
 
-- [ ] Create `items` table in `src/db/schema.ts`:
+- [x] Create `items` table in `src/db/schema.ts`:
   - `id` (text PK — prefixed: `tsk_`, `nte_`, `evt_` by type)
   - `type` (text NOT NULL — `task` | `note` | `event`)
   - `title` (text NOT NULL)
@@ -501,20 +516,20 @@ The app has a small dataset, the schema is young, and we're about to add a third
   - `userId` (text NOT NULL)
   - `dateCreated` (text NOT NULL)
   - `dateUpdated` (text NOT NULL)
-- [ ] Create `itemTags` junction table:
+- [x] Create `itemTags` junction table:
   - `itemId` (text FK → items.id CASCADE)
   - `tagId` (text FK → tags.id CASCADE)
   - Composite PK (itemId, tagId)
-- [ ] Create `itemMetadata` table (replaces `noteMetadata`):
+- [x] Create `itemMetadata` table (replaces `noteMetadata`):
   - `itemId` (text PK, FK → items.id CASCADE — one-to-one)
   - `keywords` (text, nullable — AI-generated)
   - `embedding` (bytea, nullable — future vector search)
-- [ ] Add relations: `itemsRelations` (self-ref subtasks, many itemTags, one itemMetadata, many schedules), `itemTagsRelations`, `itemMetadataRelations`. Update `tagsRelations` to reference `itemTags`.
-- [ ] Keep `tags` table unchanged — tags are already clean
+- [x] Add relations: `itemsRelations` (self-ref subtasks, many itemTags, one itemMetadata, many schedules), `itemTagsRelations`, `itemMetadataRelations`. Update `tagsRelations` to reference `itemTags`.
+- [x] Keep `tags` table unchanged — tags are already clean
 
 ### 8B: Data Migration
 
-- [ ] Write Drizzle migration that:
+- [x] Write Drizzle migration that: — _`drizzle/0004_unified_items.sql`_
   1. Creates `items`, `itemTags`, `itemMetadata` tables
   2. Copies `tasks` → `items` with `type = 'task'`:
      - `id` → `id` (keep existing IDs)
@@ -537,16 +552,16 @@ The app has a small dataset, the schema is young, and we're about to add a third
   5. Copies `noteTags` → `itemTags` (noteId → itemId)
   6. Copies `noteMetadata` → `itemMetadata` (noteId → itemId)
   7. Drops old tables: `tasks`, `notes`, `taskTags`, `noteTags`, `noteMetadata`
-- [ ] Create `src/db/migrate-data.ts` — standalone migration script (can be run independently, idempotent)
-- [ ] Test migration locally: `pnpm db:generate && pnpm db:migrate` — verify zero data loss
-- [ ] Update `src/db/seed.ts`:
+- ~~Create `src/db/migrate-data.ts` — standalone migration script (can be run independently, idempotent)~~ — _Dropped: the SQL migration copies the data_
+- [x] Test migration locally: `pnpm db:generate && pnpm db:migrate` — verify zero data loss — _Now a test: "0004 unified items" in `src/db/migrations.test.ts`_
+- [x] Update `src/db/seed.ts`:
   - Seed items of all three types (tasks, notes, events)
   - Seed itemTags for all types
   - Seed itemMetadata for notes
 
 ### 8C: Update Feature Modules
 
-- [ ] Create `src/features/items/` — shared base layer:
+- [x] Create `src/features/items/` — shared base layer: — _Holds what tasks, notes and events share: types, columns, `insertItem`, `reorderItems`. The generic CRUD, queries and mutations below were dropped, because each feature queries `items` directly and nothing would call them_
   - `types.ts` — `Item` base type, `ItemType` enum (`task` | `note` | `event`), `Task`/`Note`/`Event` narrowed types (discriminated union on `type`)
   - `consts.ts` — query keys: `{ all: ['items'], byType: ['items', type], byId: ['items', id], byDate: ['items', 'date', date], byTag: ['items', 'tag', tagId] }`
   - `server.ts` — unified CRUD server functions:
@@ -559,54 +574,54 @@ The app has a small dataset, the schema is young, and we're about to add a third
     - `reorderItems(itemIds)` — batch reorder
   - `queries.ts` — React Query option factories wrapping server functions
   - `mutations.ts` — React Query mutations with optimistic updates
-- [ ] Update `src/features/tasks/` — thin adapter layer over items:
+- [x] Update `src/features/tasks/` — thin adapter layer over items: — _Queries `items` directly rather than through `fetchItems`_
   - `server.ts` — task-specific server functions that call unified `fetchItems` with `type: 'task'`:
     - `fetchTasks`, `fetchTasksForDate`, `fetchBacklogTasks`, `fetchTasksByTag`, `fetchCompletedTasks`, etc.
     - These delegate to `fetchItems` with appropriate filters — keeps route loaders and queries unchanged
   - `types.ts` — `Task` type (narrowed from `Item` where `type === 'task'`)
   - `queries.ts` / `mutations.ts` — keep existing query keys + function signatures, rewire to unified layer
   - Existing routes and components continue importing from `features/tasks/` — no route changes needed
-- [ ] Update `src/features/notes/` — same thin adapter pattern:
+- [x] Update `src/features/notes/` — same thin adapter pattern: — _Queries `items` directly rather than through `fetchItems`_
   - `server.ts` — note-specific functions delegating to unified layer with `type: 'note'`
   - `types.ts` — `Note` type narrowed from `Item`
   - `queries.ts` / `mutations.ts` — rewire to unified layer
   - `searchNotes` — full-text search on items where `type = 'note'`, using content + title + metadata keywords
-- [ ] Create `src/features/events/` — new adapter for event items:
+- [x] Create `src/features/events/` — new adapter for event items: — _Now only fetches events by tag; changes go through schedules_
   - `types.ts` — `Event` type narrowed from `Item` where `type === 'event'`
   - `server.ts` — event-specific functions: `fetchEvents`, `fetchEventsByTag`, etc.
   - `queries.ts` / `mutations.ts`
 
 ### 8D: Update Components
 
-- [ ] Update `src/components/TaskItem.tsx` — import `Task` from updated types (no visual changes)
-- [ ] Update `src/components/TaskDialog.tsx` — use updated create/update mutations
-- [ ] Update `src/components/NoteItem.tsx` — import `Note` from updated types
-- [ ] Update `src/components/NoteDialog.tsx` — use updated mutations
-- [ ] Update `src/components/SubtaskList.tsx` — uses items with `parentItemId`
-- [ ] Update `src/components/DayView.tsx` — single query for all items on date, render by type
-- [ ] Update `src/components/SortableTaskList.tsx` / `SortableList.tsx` — work with unified item types
-- [ ] Update `src/components/TagMultiSelect.tsx` — uses `itemTags` (no visible change)
+- [x] Update `src/components/TaskItem.tsx` — import `Task` from updated types (no visual changes)
+- [x] Update `src/components/TaskDialog.tsx` — use updated create/update mutations
+- [x] Update `src/components/NoteItem.tsx` — import `Note` from updated types
+- [x] Update `src/components/NoteDialog.tsx` — use updated mutations
+- [x] Update `src/components/SubtaskList.tsx` — uses items with `parentItemId`
+- [x] Update `src/components/DayView.tsx` — single query for all items on date, render by type
+- [x] Update `src/components/SortableTaskList.tsx` / `SortableList.tsx` — work with unified item types
+- [x] Update `src/components/TagMultiSelect.tsx` — uses `itemTags` (no visible change)
 
 ### 8E: Update Routes
 
-- [ ] Update all route loaders to use new query options:
+- [x] Update all route loaders to use new query options:
   - `/day/$date` — fetch items for date (all types)
   - `/backlog` — fetch items where type='task' and date is null
   - `/notes` — fetch items where type='note', paginated
   - `/tags` — unchanged (tags table didn't change)
   - `/tag/$tagId` — fetch items by tag (all types in one query)
-- [ ] All routes keep their current paths and visual layouts
-- [ ] Verify route loaders use `ensureQueryData` with new query option factories
+- [x] All routes keep their current paths and visual layouts
+- [x] Verify route loaders use `ensureQueryData` with new query option factories
 
 ### 8F: Testing & Verification
 
-- [ ] Update MSW handlers in `src/tests/mock/handlers.ts` for new data shapes
-- [ ] Update existing unit tests — rewire to unified item types
-- [ ] Run data migration on real dev database — verify all tasks, notes, tags preserved
-- [ ] **Verify**: `pnpm typecheck` passes — zero errors
-- [ ] **Verify**: `pnpm test` passes — all unit tests green
-- [ ] **Verify**: `pnpm test:e2e` passes — all existing E2E tests green (tasks, notes, tags, backlog, subtasks, navigation)
-- [ ] **Verify**: `pnpm db:seed` works with new schema
+- [x] Update MSW handlers in `src/tests/mock/handlers.ts` for new data shapes — _The old task mock had no users and is gone; the handler now stands in for xAI, the only outside API_
+- [x] Update existing unit tests — rewire to unified item types
+- ~~Run data migration on real dev database — verify all tasks, notes, tags preserved~~ — _Closed: the migration drops the old tables, so there is nothing left to compare. The test above covers it_
+- [x] **Verify**: `pnpm typecheck` passes — zero errors
+- [x] **Verify**: `pnpm test` passes — all unit tests green
+- [x] **Verify**: `pnpm test:e2e` passes — all existing E2E tests green (tasks, notes, tags, backlog, subtasks, navigation) — _There is no notes E2E spec_
+- [x] **Verify**: `pnpm db:seed` works with new schema
 
 ### Decisions
 
@@ -630,7 +645,7 @@ The app has a small dataset, the schema is young, and we're about to add a third
 
 ---
 
-## Phase 9: Reminders & Notifications
+## Phase 9: Reminders & Notifications ✅
 
 > Recurring and one-off reminders with system notifications, snooze, and task generation — built on the unified items architecture. **Split into six sub-phases (9A–9F), each independently shippable and testable.** Each sub-phase is a commit-sized chunk that leaves the app in a working state.
 
@@ -652,7 +667,9 @@ The app has a small dataset, the schema is young, and we're about to add a third
 
 ---
 
-### Phase 9A: Events Feature Module (Data Layer Only)
+### Phase 9A: Events Feature Module (Data Layer Only) ✅
+
+> **Since then:** the unused event server functions and mutations were removed. Reminders create events through the schedules feature.
 
 > Create the thin events adapter over the unified items table. No UI, no routes — just the data layer following the exact same pattern as `features/tasks/` and `features/notes/`.
 
@@ -683,7 +700,7 @@ The app has a small dataset, the schema is young, and we're about to add a third
 
 ---
 
-### Phase 9B: Schedules Feature Module (CRUD + RRULE)
+### Phase 9B: Schedules Feature Module (CRUD + RRULE) ✅
 
 > Create the schedules data layer — server functions for schedule CRUD, plus the RRULE recurrence engine. No UI yet — this is purely the data + logic layer.
 
@@ -732,7 +749,7 @@ The app has a small dataset, the schema is young, and we're about to add a third
 
 ---
 
-### Phase 9C: Reminders Page + Basic UI
+### Phase 9C: Reminders Page + Basic UI ✅
 
 > Build the `/reminders` route and the core UI components. This is the first visible change — users can see, create, edit, and delete reminders. No push notifications yet — just CRUD and display.
 
@@ -780,7 +797,7 @@ The app has a small dataset, the schema is young, and we're about to add a third
 
 ---
 
-### Phase 9D: Snooze, Dismiss & Schedule Actions
+### Phase 9D: Snooze, Dismiss & Schedule Actions ✅
 
 > Add snooze/dismiss actions to reminders, the "Past" view, and integration with the tag page. This builds on the CRUD from 9C to add schedule lifecycle management.
 
@@ -814,7 +831,7 @@ The app has a small dataset, the schema is young, and we're about to add a third
 
 ---
 
-### Phase 9E: Schedule-on-Item Integration
+### Phase 9E: Schedule-on-Item Integration ✅
 
 > Allow setting reminders on existing tasks and notes from their edit dialogs.
 
@@ -915,7 +932,9 @@ The app has a small dataset, the schema is young, and we're about to add a third
 
 ---
 
-## Phase 10: Keyboard Navigation & Shortcuts
+## Phase 10: Keyboard Navigation & Shortcuts (not started)
+
+> **Current state:** only `Cmd/Ctrl+N` (note) and `Cmd/Ctrl+T` (task) exist, in `src/routes/_app.tsx`. Browsers usually reserve both.
 
 > Make the entire app drivable from the keyboard. Global shortcuts for the most common creation flows, plus first-class focus management across lists, dialogs, and navigation.
 
@@ -996,7 +1015,7 @@ The app has a small dataset, the schema is young, and we're about to add a third
 
 ---
 
-## Phase 11: Mobile UX Overhaul
+## Phase 11: Mobile UX Overhaul (built, manual checks open)
 
 > Fix the broken mobile experience: swipeable calendar drawer, bottom tab navigation, always-visible action icons, proper tap targets, and responsive spacing. The app currently hides core navigation affordances on touch devices and wastes screen space with desktop-only padding.
 
@@ -1010,21 +1029,21 @@ The app has a small dataset, the schema is young, and we're about to add a third
 
 > Establish the mobile layout chrome first — everything else builds on this foundation.
 
-- [ ] Create `src/components/BottomNav.tsx` — fixed bottom bar, hidden on `lg:+` breakpoint
+- [x] Create `src/components/BottomNav.tsx` — fixed bottom bar, hidden on `lg:+` breakpoint
   - Five tabs with icon + short label (`text-[10px]`): Today (calendar-check), Backlog (inbox), Notes (file-text), Reminders (bell), Tags (tag)
   - Active tab highlighted with `text-primary` and subtle indicator
   - Tab taps navigate to corresponding routes (`/day/{today}`, `/backlog`, `/notes`, `/reminders`, `/tags`)
   - `env(safe-area-inset-bottom)` padding for notched iPhones
-- [ ] Restructure mobile top bar (below `lg:` breakpoint):
+- [x] Restructure mobile top bar (below `lg:` breakpoint):
   - Page title centered (day view shows formatted date, other pages show route name)
   - Calendar trigger icon (right side) — opens calendar drawer (wired in 11C, button added now as placeholder)
   - "+" create button (right side, before calendar icon) — creates page's primary item type directly (day=task, backlog=task, notes=note, reminders=reminder, tags=tag)
   - Back button (conditional, for tag drill-in)
   - Hide existing horizontal nav links on mobile (keep for `lg:+`)
-- [ ] Hide FAB on mobile (`hidden lg:fixed` or similar) — creation handled by per-page "+" button
-- [ ] Adjust main content bottom padding to account for bottom nav height (~64px + safe area)
-- [ ] **Verify**: `pnpm typecheck`, `pnpm test`, `pnpm test:e2e` all pass
-- [ ] **Verify**: Manual test at 375px — tabs navigate, active state visible, no overlap
+- [x] Hide FAB on mobile (`hidden lg:fixed` or similar) — creation handled by per-page "+" button
+- [x] Adjust main content bottom padding to account for bottom nav height (~64px + safe area)
+- [x] **Verify**: `pnpm typecheck`, `pnpm test`, `pnpm test:e2e` all pass
+- [ ] **Verify**: Manual test at 375px — tabs navigate, active state visible, no overlap — _Manual check still open_
 
 #### Outputs
 
@@ -1037,13 +1056,13 @@ The app has a small dataset, the schema is young, and we're about to add a third
 
 > Fix wasted space and undersized touch targets across the app.
 
-- [ ] Remove desktop-only `pl-8` padding from DayView and other content pages — replace with `pl-0 lg:pl-8` or remove entirely (the `max-w-2xl px-4` container handles centering)
-- [ ] Increase icon button tap areas on TaskItem, NoteItem, ReminderItem from `size-4` to minimum 44×44px (keep icon visually small at `size-4`, increase clickable padding wrapper to `p-2.5`)
-- [ ] Increase checkbox tap targets in SubtaskList
-- [ ] Increase expand/collapse chevron tap targets
-- [ ] Hide keyboard shortcut tooltips on touch devices (Tailwind v4 `hover:` compiles to `@media (hover: hover)`)
-- [ ] **Verify**: `pnpm typecheck`, `pnpm test`, `pnpm test:e2e` all pass
-- [ ] **Verify**: Manual test at 375px — no horizontal overflow, tap targets comfortable
+- [x] Remove desktop-only `pl-8` padding from DayView and other content pages — replace with `pl-0 lg:pl-8` or remove entirely (the `max-w-2xl px-4` container handles centering)
+- [x] Increase icon button tap areas on TaskItem, NoteItem, ReminderItem from `size-4` to minimum 44×44px (keep icon visually small at `size-4`, increase clickable padding wrapper to `p-2.5`) — _The `icon-row` button size; measured in `e2e/mobile.spec.ts`_
+- [x] Increase checkbox tap targets in SubtaskList
+- [x] Increase expand/collapse chevron tap targets
+- [x] Hide keyboard shortcut tooltips on touch devices (Tailwind v4 `hover:` compiles to `@media (hover: hover)`) — _The only shortcut tooltip is on the desktop-only note button_
+- [x] **Verify**: `pnpm typecheck`, `pnpm test`, `pnpm test:e2e` all pass
+- [ ] **Verify**: Manual test at 375px — no horizontal overflow, tap targets comfortable — _Overflow and sizes are tested; how it feels on a phone is still open_
 
 #### Outputs
 
@@ -1055,12 +1074,12 @@ The app has a small dataset, the schema is young, and we're about to add a third
 
 > Make edit/delete/drag actions discoverable on touch devices.
 
-- [ ] Gate `opacity-0 group-hover:opacity-100` pattern behind `@media (hover: hover)` — on touch devices, action icons are always visible in `text-muted-foreground`
-- [ ] Drag handles: always visible on mobile (muted), hide-until-hover on desktop only
-- [ ] Add `activationConstraint: { delay: 200, tolerance: 5 }` to dnd-kit `PointerSensor` for touch — requires 200ms long-press on drag handle to initiate drag (prevents accidental drags while scrolling)
-- [ ] Apply same visibility pattern to TaskItem, NoteItem, and SortableList/SortableTaskList drag handles
-- [ ] **Verify**: `pnpm typecheck`, `pnpm test` pass
-- [ ] **Verify**: Manual test — icons visible without hovering on touch; hidden until hover on desktop; drag requires long-press
+- [x] Gate `opacity-0 group-hover:opacity-100` pattern behind `@media (hover: hover)` — on touch devices, action icons are always visible in `text-muted-foreground` — _The `.hover-show` class in `app.css`_
+- [x] Drag handles: always visible on mobile (muted), hide-until-hover on desktop only
+- [x] Add `activationConstraint: { delay: 200, tolerance: 5 }` to dnd-kit `PointerSensor` for touch — requires 200ms long-press on drag handle to initiate drag (prevents accidental drags while scrolling)
+- [x] Apply same visibility pattern to TaskItem, NoteItem, and SortableList/SortableTaskList drag handles
+- [x] **Verify**: `pnpm typecheck`, `pnpm test` pass
+- [ ] **Verify**: Manual test — icons visible without hovering on touch; hidden until hover on desktop; drag requires long-press — _Manual check still open_
 
 #### Outputs
 
@@ -1072,13 +1091,13 @@ The app has a small dataset, the schema is young, and we're about to add a third
 
 > Provide date navigation on mobile via a drawer from the right edge.
 
-- [ ] Wire the calendar trigger button added in 11D to open a right-side vaul drawer containing `MiniCalendar`
-- [ ] Drawer only rendered below `lg:` (desktop keeps sidebar calendar)
-- [ ] When user taps a day in the drawer calendar → navigate to `/day/$date` and auto-close the drawer
-- [ ] Drawer dismissible by swiping right or tapping overlay (vaul built-in)
-- [ ] Pass `hideTodayButton` prop to MiniCalendar inside drawer (redundant with bottom nav "Today" tab)
-- [ ] **Verify**: `pnpm typecheck`, `pnpm test`, `pnpm test:e2e` pass
-- [ ] **Verify**: Manual test at 375px — calendar button opens drawer, day selection navigates and closes
+- [x] Wire the calendar trigger button added in 11D to open a right-side vaul drawer containing `MiniCalendar`
+- [x] Drawer only rendered below `lg:` (desktop keeps sidebar calendar)
+- [x] When user taps a day in the drawer calendar → navigate to `/day/$date` and auto-close the drawer
+- [x] Drawer dismissible by swiping right or tapping overlay (vaul built-in) — _Also has a close button, because the panel covers the overlay on phones_
+- [x] Pass `hideTodayButton` prop to MiniCalendar inside drawer (redundant with bottom nav "Today" tab)
+- [x] **Verify**: `pnpm typecheck`, `pnpm test`, `pnpm test:e2e` pass
+- [ ] **Verify**: Manual test at 375px — calendar button opens drawer, day selection navigates and closes — _Tested at 390px; check on a phone still open_
 
 #### Decisions
 
@@ -1096,17 +1115,17 @@ The app has a small dataset, the schema is young, and we're about to add a third
 
 > Final polish for the installed PWA experience + automated regression coverage.
 
-- [ ] Ensure calendar drawer doesn't conflict with iOS back-swipe gesture (drawer from right, iOS back from left — verify)
-- [ ] Fix overflow/scroll in drawer when MiniCalendar is taller than viewport
-- [ ] Optional: `navigator.vibrate(10)` haptic feedback on task completion toggle (feature-detect, no-op if unavailable)
-- [ ] Test overscroll behavior — ensure pull-to-refresh doesn't interfere with vaul drawer gestures
-- [ ] Add `mobile` project to `playwright.config.ts` (iPhone 14 viewport: 390×844)
-- [ ] Write mobile E2E tests (`e2e/mobile.spec.ts`):
+- [ ] Ensure calendar drawer doesn't conflict with iOS back-swipe gesture (drawer from right, iOS back from left — verify) — _Manual check still open_
+- [x] Fix overflow/scroll in drawer when MiniCalendar is taller than viewport
+- [x] Optional: `navigator.vibrate(10)` haptic feedback on task completion toggle (feature-detect, no-op if unavailable) — _iOS browsers do not support it_
+- [ ] Test overscroll behavior — ensure pull-to-refresh doesn't interfere with vaul drawer gestures — _Manual check still open_
+- [x] Add `mobile` project to `playwright.config.ts` (iPhone 14 viewport: 390×844)
+- [x] Write mobile E2E tests (`e2e/mobile.spec.ts`):
   - Bottom nav navigation (tap each tab, verify route change)
   - Calendar drawer open/close/select-date
   - No horizontal overflow check (assert `document.body.scrollWidth <= viewport.width`)
-- [ ] **Verify**: `pnpm typecheck`, `pnpm test`, `pnpm test:e2e` all pass (including new mobile tests)
-- [ ] **Verify**: Installed PWA on iOS — safe areas respected, no gesture conflicts
+- [x] **Verify**: `pnpm typecheck`, `pnpm test`, `pnpm test:e2e` all pass (including new mobile tests)
+- [ ] **Verify**: Installed PWA on iOS — safe areas respected, no gesture conflicts — _Manual check still open_
 
 #### Outputs
 
@@ -1136,6 +1155,8 @@ The app has a small dataset, the schema is young, and we're about to add a third
 
 ## Phase 12: Multi-User & Auth (Future)
 
+> **Note:** the single user is signed in by Cloudflare Access, and the server checks its token. Multi-user support is not built.
+
 > Add authentication so it can be shared or self-hosted for multiple users.
 
 - [ ] Evaluate auth libraries (better-auth, Lucia, or similar)
@@ -1146,6 +1167,29 @@ The app has a small dataset, the schema is young, and we're about to add a third
 - [ ] User settings/preferences
 
 **This phase is deliberately deferred — not part of initial implementation.**
+
+---
+
+## Phase 13: Loose Features (open list)
+
+> Small features that do not belong to a larger phase. Add new ideas at the bottom of the list at any time. The phase never closes: tick each feature when it is done.
+
+### 13A: Pinned Tags ✅
+
+- [x] Pin and unpin a tag from its page — `tags.date_pinned`, migration `0012_pinned_tags`
+- [x] Show pinned tags in the desktop navigation, in the order they were pinned — `src/components/PinnedTags.tsx`
+- [x] Scroll the pinned tags sideways when they do not fit; the main links stay in view
+- [x] Mark pinned tags on the Tags page
+
+### 13B: Delete Any Tag ✅
+
+- [x] Offer "Delete tag" on every tag page, not only on empty tags, with a confirmation
+- [x] Keep the tasks, notes and reminders, and remove only the tag from them
+
+### Decisions (Phase 13)
+
+- **Pins are desktop only** — the phone tab bar has no room, but a tag can be pinned from a phone
+- **Pinning does not count as an edit** — the tag keeps its place in the Tags list
 
 ---
 

@@ -10,11 +10,16 @@ import { cn } from "~/utils/utils";
 interface TagMultiSelectProps {
   selectedTagIds: string[];
   onChange: (tagIds: string[]) => void;
+  placeholder?: string;
+  /** Choose from existing tags only, to filter a list. */
+  filterOnly?: boolean;
 }
 
 export function TagMultiSelect({
   selectedTagIds,
   onChange,
+  placeholder = "Select tags…",
+  filterOnly = false,
 }: TagMultiSelectProps) {
   const { data: allTags = [] } = useQuery(fetchTagsQueryOptions());
   const { mutateAsync: createNewTag } = useCreateTag();
@@ -27,6 +32,7 @@ export function TagMultiSelect({
     t.name.toLowerCase().includes(filter.toLowerCase()),
   );
   const showCreate =
+    !filterOnly &&
     filter.trim() &&
     !allTags.some((t) => t.name.toLowerCase() === filter.trim().toLowerCase());
 
@@ -79,7 +85,7 @@ export function TagMultiSelect({
         }}
       >
         {selectedTags.length === 0 && (
-          <span className="text-muted-foreground text-sm">Select tags…</span>
+          <span className="text-muted-foreground text-sm">{placeholder}</span>
         )}
         {selectedTags.map((tag) => (
           <TagChip key={tag.id} tag={tag} onRemove={() => removeTag(tag.id)} />
@@ -92,7 +98,7 @@ export function TagMultiSelect({
           <div className="border-b p-2">
             <Input
               type="text"
-              placeholder="Search or create…"
+              placeholder={filterOnly ? "Search tags…" : "Search or create…"}
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
               onKeyDown={(e) => {

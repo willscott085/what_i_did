@@ -53,6 +53,8 @@ export const tags = pgTable(
     name: text("name").notNull(),
     description: text("description"),
     color: text("color"),
+    /** Set while the tag is in the desktop navigation, which it orders. */
+    datePinned: text("date_pinned"),
     userId: text("user_id").notNull(),
     dateCreated: text("date_created").notNull(),
     updatedAt: text("updated_at").notNull(),

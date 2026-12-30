@@ -4,6 +4,7 @@ import { tagsQueryKeys } from "./consts";
 import { fetchTagsQueryOptions } from "./queries";
 import { createTag, deleteTag, updateTag } from "./server";
 import { Tag } from "./types";
+import { notesQueryKeys } from "~/features/notes/consts";
 import { tasksQueryKeys } from "~/features/tasks/consts";
 
 export const useCreateTag = () => {
@@ -24,6 +25,7 @@ export const useCreateTag = () => {
           name: input.name,
           description: null,
           color: input.color ?? null,
+          datePinned: null,
           userId: "1",
           dateCreated: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
@@ -55,6 +57,7 @@ export const useUpdateTag = () => {
       name?: string;
       description?: string | null;
       color?: string;
+      pinned?: boolean;
     }) => updateTag({ data: input }),
     onMutate: async (input) => {
       const byTagKey = tasksQueryKeys.byTag(input.id);
@@ -67,7 +70,13 @@ export const useUpdateTag = () => {
         tasks: unknown[];
       }>(byTagKey);
 
-      const { id: _, ...patch } = input;
+      const { id: _, pinned, ...fields } = input;
+      const patch: Partial<Tag> = {
+        ...fields,
+        ...(pinned !== undefined && {
+          datePinned: pinned ? new Date().toISOString() : null,
+        }),
+      };
 
       if (prev) {
         queryClient.setQueryData<Tag[]>(
@@ -136,6 +145,9 @@ export const useDeleteTag = () => {
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: tagsQueryKeys.all });
+      // The items that had the tag show it until they are fetched again.
+      queryClient.invalidateQueries({ queryKey: tasksQueryKeys.all });
+      queryClient.invalidateQueries({ queryKey: notesQueryKeys.all });
     },
   });
 };

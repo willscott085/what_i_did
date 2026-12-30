@@ -3,13 +3,16 @@ import { format } from "date-fns";
 import { PlusIcon } from "lucide-react";
 import { useMemo, useSyncExternalStore } from "react";
 import { useAppLayout } from "~/components/AppLayoutContext";
-import { DraggableList } from "~/components/DraggableTaskList";
 import { ListStatus } from "~/components/ListStatus";
 import { NoteItem } from "~/components/NoteItem";
-import { SortableTaskList } from "~/components/SortableTaskList";
+import { SortableList } from "~/components/SortableList";
 import { TaskItem } from "~/components/TaskItem";
 import { Button } from "~/components/ui/button";
-import { useDeleteNote, useUpdateNote } from "~/features/notes/mutations";
+import {
+  useDeleteNote,
+  useMoveNoteToDate,
+  useReorderNotes,
+} from "~/features/notes/mutations";
 import { fetchNotesForDateQueryOptions } from "~/features/notes/queries";
 import { Note } from "~/features/notes/types";
 import {
@@ -48,7 +51,8 @@ export function DayView({
 
   const { mutate: moveTaskToDate } = useMoveTaskToDate();
   const { mutate: deleteNoteMutation } = useDeleteNote();
-  const { mutate: updateNoteMutation } = useUpdateNote();
+  const { mutate: moveNoteToDate } = useMoveNoteToDate();
+  const { mutate: reorderNotes } = useReorderNotes();
 
   const hydrated = useSyncExternalStore(
     () => () => {},
@@ -80,7 +84,7 @@ export function DayView({
   }
 
   function handleNoteDropOnDate(noteId: string, date: string) {
-    updateNoteMutation({ id: noteId, date });
+    moveNoteToDate({ id: noteId, date });
   }
 
   return (
@@ -104,8 +108,9 @@ export function DayView({
         )}
         <div>
           {hydrated ? (
-            <SortableTaskList
-              tasks={tasks}
+            <SortableList
+              items={tasks}
+              date={dateStr}
               onReorder={(taskIds) => reorderTasks(taskIds)}
               onDragActiveChange={onDragActiveChange}
               onDropOnDate={handleDropOnDate}
@@ -142,7 +147,7 @@ export function DayView({
                   hasReminder={itemsWithReminder.has(task.id)}
                 />
               )}
-            </SortableTaskList>
+            </SortableList>
           ) : (
             <ul>
               {tasks.map((task) => (
@@ -162,30 +167,46 @@ export function DayView({
 
         {/* Notes for this date */}
         {dayNotes.length > 0 && tasks.length > 0 && (
-          <div className="text-muted-foreground/20 py-1 pl-8 tracking-[0.3em] select-none">
+          <div className="text-muted-foreground/20 overflow-hidden py-1 tracking-[0.3em] whitespace-nowrap select-none lg:pl-8">
             ·······························································
           </div>
         )}
         {dayNotes.length > 0 && (
           <div>
-            <DraggableList
-              items={dayNotes}
-              onDropOnDate={handleNoteDropOnDate}
-              onDragOverDate={onDragOverDate}
-            >
-              {(note, isDragging, dragAttributes, dragListeners) => (
-                <NoteItem
-                  key={note.id}
-                  note={note}
-                  onEdit={handleEditNote}
-                  onDelete={handleDeleteNote}
-                  isDragging={isDragging}
-                  dragAttributes={dragAttributes}
-                  dragListeners={dragListeners}
-                  hasReminder={itemsWithReminder.has(note.id)}
-                />
-              )}
-            </DraggableList>
+            {hydrated ? (
+              <SortableList
+                items={dayNotes}
+                date={dateStr}
+                onReorder={(noteIds) => reorderNotes(noteIds)}
+                onDropOnDate={handleNoteDropOnDate}
+                onDragOverDate={onDragOverDate}
+              >
+                {(note, isDragging, dragAttributes, dragListeners) => (
+                  <NoteItem
+                    key={note.id}
+                    note={note}
+                    onEdit={handleEditNote}
+                    onDelete={handleDeleteNote}
+                    isDragging={isDragging}
+                    dragAttributes={dragAttributes}
+                    dragListeners={dragListeners}
+                    hasReminder={itemsWithReminder.has(note.id)}
+                  />
+                )}
+              </SortableList>
+            ) : (
+              <ul>
+                {dayNotes.map((note) => (
+                  <NoteItem
+                    key={note.id}
+                    note={note}
+                    onEdit={handleEditNote}
+                    onDelete={handleDeleteNote}
+                    hasReminder={itemsWithReminder.has(note.id)}
+                  />
+                ))}
+              </ul>
+            )}
           </div>
         )}
       </section>

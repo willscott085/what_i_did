@@ -34,6 +34,8 @@ const buttonVariants = cva(
         lg: "h-10 rounded-md px-6 has-[>svg]:px-4",
         icon: "size-9",
         "icon-sm": "size-8",
+        /** A 44px touch target on phones, for the actions in a list row. */
+        "icon-row": "size-11 lg:size-8",
         "icon-lg": "size-10",
       },
     },

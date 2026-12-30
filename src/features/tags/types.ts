@@ -3,6 +3,7 @@ export type Tag = {
   name: string;
   description: string | null;
   color: string | null;
+  datePinned: string | null;
   userId: string;
   dateCreated: string;
   updatedAt: string;

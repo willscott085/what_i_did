@@ -32,6 +32,7 @@ import { fetchSubtasksQueryOptions } from "~/features/tasks/queries";
 import { useDraft } from "~/hooks/useDraft";
 import { useIsTruncated } from "~/hooks/useIsTruncated";
 import { Task } from "~/features/tasks/types";
+import { vibrate } from "~/utils/haptics";
 
 interface TaskItemProps {
   task: Task;
@@ -103,6 +104,7 @@ export function TaskItem({
   }
 
   function toggleCompleted() {
+    if (!task.dateCompleted) vibrate();
     completeTask({
       taskId: task.id,
       dateCompleted: task.dateCompleted ? null : new Date().toISOString(),
@@ -114,6 +116,7 @@ export function TaskItem({
   }
 
   function handleCompleteSubtask(taskId: string, completed: boolean) {
+    if (completed) vibrate();
     completeSubtask({
       taskId,
       dateCompleted: completed ? new Date().toISOString() : null,
@@ -132,17 +135,20 @@ export function TaskItem({
         isDragging && "z-10 scale-105 opacity-80",
       )}
     >
-      <div className="flex min-w-0 items-start gap-2">
+      <div className="-mr-3.5 flex min-w-0 items-start lg:mr-0 lg:gap-2">
         {/* Drag Handle */}
         {task.dateCompleted && Object.keys(dragListeners).length === 0 ? (
-          <span className="-ml-2 size-8 shrink-0" aria-hidden="true" />
+          <span
+            className="-ml-4 size-11 shrink-0 lg:-ml-2 lg:size-8"
+            aria-hidden="true"
+          />
         ) : (
-          <div className="flex h-7.5 items-center">
+          <div className="flex h-11 items-center lg:h-7.5">
             <button
               type="button"
               {...dragAttributes}
               {...dragListeners}
-              className="hover-show -ml-2 cursor-grab touch-none p-2 text-(--task-drag-handle) transition-opacity group-hover/task:opacity-100 hover:text-(--task-drag-handle-hover)"
+              className="hover-show -ml-4 flex size-11 cursor-grab touch-none items-center justify-center text-(--task-drag-handle) transition-opacity group-hover/task:opacity-100 hover:text-(--task-drag-handle-hover) lg:-ml-2 lg:size-8"
               aria-label="Drag to move"
             >
               <GripVertical className="size-4" />
@@ -156,16 +162,16 @@ export function TaskItem({
             e.stopPropagation();
             commitTitle();
           }}
-          className="flex min-w-0 grow items-start gap-2"
+          className="flex min-w-0 grow items-start lg:gap-2"
         >
-          <div className="flex h-7.5 items-center">
+          <div className="flex h-11 items-center lg:h-7.5">
             <button
               type="button"
               id={`${task.id}-completed`}
               role="checkbox"
               aria-checked={!!task.dateCompleted}
               onClick={toggleCompleted}
-              className="text-muted-foreground/50 hover:text-muted-foreground cursor-pointer transition-colors"
+              className="text-muted-foreground/50 hover:text-muted-foreground flex size-11 cursor-pointer items-center justify-center transition-colors lg:size-auto"
             >
               {task.dateCompleted ? (
                 <SquareCheckBigIcon className="size-5" />
@@ -210,7 +216,7 @@ export function TaskItem({
                 readOnly={!!task.dateCompleted}
                 tabIndex={task.dateCompleted ? -1 : undefined}
                 className={clsx(
-                  "h-7.5 truncate border-0 p-0 shadow-none focus-visible:ring-0 dark:bg-transparent",
+                  "h-11 truncate border-0 p-0 shadow-none focus-visible:ring-0 lg:h-7.5 dark:bg-transparent",
                   "min-w-0 flex-1",
                   task.dateCompleted &&
                     "text-muted-foreground cursor-copy line-through",
@@ -273,7 +279,7 @@ export function TaskItem({
                         setEditingNotes(true);
                         requestAnimationFrame(() => notesRef.current?.focus());
                       }}
-                      className="text-muted-foreground/50 hover:text-muted-foreground cursor-text text-xs opacity-0 group-hover/task:opacity-100"
+                      className="text-muted-foreground/50 hover:text-muted-foreground hover-show cursor-text text-xs group-hover/task:opacity-100"
                     >
                       Add notes…
                     </button>
@@ -298,11 +304,11 @@ export function TaskItem({
 
         {/* Subtask count */}
         {subtaskCount > 0 && (
-          <div className="flex h-7.5 items-center">
+          <div className="flex h-11 items-center lg:h-7.5">
             <button
               type="button"
               onClick={() => setExpanded(!expanded)}
-              className="text-muted-foreground hover:bg-accent shrink-0 rounded px-1.5 py-0.5 text-xs"
+              className="text-muted-foreground hover:bg-accent h-11 shrink-0 rounded px-1.5 py-0.5 text-xs lg:h-auto"
             >
               {completedSubtasks}/{subtaskCount}
             </button>
@@ -310,11 +316,11 @@ export function TaskItem({
         )}
 
         {/* Expand/collapse toggle */}
-        <div className="flex h-7.5 items-center">
+        <div className="flex h-11 items-center lg:h-7.5">
           <button
             type="button"
             onClick={() => setExpanded(!expanded)}
-            className="text-muted-foreground hover:text-foreground hover-show shrink-0 p-2 transition-opacity group-hover/task:opacity-100"
+            className="text-muted-foreground hover:text-foreground hover-show flex size-11 shrink-0 items-center justify-center transition-opacity group-hover/task:opacity-100 lg:size-8"
             aria-label={expanded ? "Collapse subtasks" : "Expand subtasks"}
           >
             {expanded ? (
@@ -327,11 +333,11 @@ export function TaskItem({
 
         {/* Action buttons */}
         {onEdit && (
-          <div className="flex h-7.5 items-center">
+          <div className="flex h-11 items-center lg:h-7.5">
             <Button
               type="button"
               variant="ghost"
-              size="icon-sm"
+              size="icon-row"
               className="hover-show group-hover/task:opacity-100"
               onClick={() => onEdit(task)}
               aria-label="Edit task"
@@ -341,11 +347,11 @@ export function TaskItem({
           </div>
         )}
         {onDelete && (
-          <div className="flex h-7.5 items-center">
+          <div className="flex h-11 items-center lg:h-7.5">
             <Button
               type="button"
               variant="ghost"
-              size="icon-sm"
+              size="icon-row"
               className="hover:text-destructive hover-show group-hover/task:opacity-100"
               onClick={() => onDelete(task.id)}
               aria-label="Delete task"

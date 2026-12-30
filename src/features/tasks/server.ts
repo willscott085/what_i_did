@@ -10,7 +10,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
+import { generateKeyBetween } from "fractional-indexing";
 import z from "zod";
 import { db } from "~/db";
 import { items, itemTags, tags } from "~/db/schema";
@@ -21,6 +21,7 @@ import {
   insertItem,
   itemColumns,
   lastSortKey,
+  reorderItems,
   rollForwardStaleTasks,
 } from "~/features/items/server";
 import { TagSummary } from "~/features/items/types";
@@ -186,18 +187,7 @@ export const reorderTasks = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     console.info(`Reordering ${data.taskIds.length} tasks...`);
 
-    const newKeys = generateNKeysBetween(null, null, data.taskIds.length);
-
-    const valuesList = sql.join(
-      data.taskIds.map((id, i) => sql`(${id}, ${newKeys[i]})`),
-      sql`, `,
-    );
-
-    await db.execute(
-      sql`UPDATE items SET sort_order = v.sort_order
-          FROM (VALUES ${valuesList}) AS v(id, sort_order)
-          WHERE items.id = v.id AND items.user_id = ${DEFAULT_USER_ID} AND items.type = 'task'`,
-    );
+    await reorderItems(DEFAULT_USER_ID, "task", data.taskIds);
   });
 
 export const createTask = createServerFn({ method: "POST" })

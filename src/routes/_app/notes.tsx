@@ -6,6 +6,7 @@ import { useAppLayout } from "~/components/AppLayoutContext";
 import { DraggableList } from "~/components/DraggableTaskList";
 import { ListStatus } from "~/components/ListStatus";
 import { NoteItem } from "~/components/NoteItem";
+import { TagMultiSelect } from "~/components/TagMultiSelect";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { useDeleteNote, useUpdateNote } from "~/features/notes/mutations";
@@ -36,6 +37,8 @@ function NotesView() {
   const [page, setPage] = useState(1);
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [tagIds, setTagIds] = useState<string[]>([]);
+  const tagFilter = tagIds.length > 0 ? tagIds : undefined;
 
   // Debounce search
   useEffect(() => {
@@ -46,13 +49,13 @@ function NotesView() {
   const isSearching = debouncedQuery.length > 0;
 
   const pageQuery = useQuery({
-    ...fetchNotesQueryOptions(page),
+    ...fetchNotesQueryOptions(page, tagFilter),
     enabled: !isSearching,
     placeholderData: keepPreviousData,
   });
 
   const searchQueryResult = useQuery({
-    ...searchNotesQueryOptions(debouncedQuery),
+    ...searchNotesQueryOptions(debouncedQuery, tagFilter),
     enabled: isSearching,
   });
   const paginatedData = pageQuery.data;
@@ -88,7 +91,7 @@ function NotesView() {
   return (
     <div className="flex min-h-full flex-col justify-center">
       <section>
-        <header className="flex items-center gap-2 pl-8">
+        <header className="flex items-center gap-2 lg:pl-8">
           <h2 className="text-lg font-medium">Notes</h2>
           <Button
             variant="ghost"
@@ -100,10 +103,11 @@ function NotesView() {
           </Button>
         </header>
 
-        {/* Search bar */}
-        <div className="mt-4 pr-4 pl-8">
+        {/* Search and tag filter */}
+        <div className="mt-4 space-y-2 lg:pr-4 lg:pl-8">
           <Input
             type="search"
+            aria-label="Search notes"
             placeholder="Search notes…"
             value={searchQuery}
             onChange={(e) => {
@@ -112,6 +116,17 @@ function NotesView() {
             }}
             className="max-w-sm"
           />
+          <div className="max-w-sm">
+            <TagMultiSelect
+              selectedTagIds={tagIds}
+              onChange={(ids) => {
+                setTagIds(ids);
+                setPage(1);
+              }}
+              placeholder="Filter by tag…"
+              filterOnly
+            />
+          </div>
         </div>
 
         {/* Notes list */}
@@ -134,8 +149,10 @@ function NotesView() {
               )}
             </DraggableList>
           ) : (
-            <p className="text-muted-foreground py-8 pl-8 text-sm">
-              {isSearching ? "No matching notes." : "No notes yet."}
+            <p className="text-muted-foreground py-8 text-sm lg:pl-8">
+              {isSearching || tagFilter
+                ? "No matching notes."
+                : "No notes yet."}
             </p>
           )}
         </div>

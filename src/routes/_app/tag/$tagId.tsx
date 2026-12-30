@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { PlusIcon, Trash2Icon } from "lucide-react";
+import { PinIcon, PinOffIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAppLayout } from "~/components/AppLayoutContext";
 import { DraggableList } from "~/components/DraggableTaskList";
@@ -9,6 +9,11 @@ import { NoteItem } from "~/components/NoteItem";
 import { ReminderItem } from "~/components/ReminderItem";
 import { TaskItem } from "~/components/TaskItem";
 import { Button } from "~/components/ui/button";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "~/components/ui/popover";
 import { fetchEventsByTagQueryOptions } from "~/features/events/queries";
 import { useDeleteNote, useUpdateNote } from "~/features/notes/mutations";
 import { fetchNotesByTagQueryOptions } from "~/features/notes/queries";
@@ -22,6 +27,7 @@ import {
 import { schedulesQueryOptions } from "~/features/schedules/queries";
 import type { ScheduleWithItem } from "~/features/schedules/types";
 import { useDeleteTag, useUpdateTag } from "~/features/tags/mutations";
+import { fetchTagsQueryOptions } from "~/features/tags/queries";
 import { useDeleteTask, useMoveTaskToDate } from "~/features/tasks/mutations";
 import { fetchTasksByTagQueryOptions } from "~/features/tasks/queries";
 import { Task } from "~/features/tasks/types";
@@ -46,6 +52,8 @@ export const Route = createFileRoute("/_app/tag/$tagId")({
     ]);
     return null;
   },
+  // Pinned tags link from one tag page to another: do not carry edits over.
+  remountDeps: ({ params }) => params,
   component: TagView,
 });
 
@@ -104,16 +112,12 @@ function TagView() {
   const { mutate: deleteNoteMutation } = useDeleteNote();
   const { mutate: updateNoteMutation } = useUpdateNote();
   const { mutate: deleteTagMutation } = useDeleteTag();
+  const { data: allTags = [] } = useQuery(fetchTagsQueryOptions());
+  const pinned = !!allTags.find((t) => t.id === tagId)?.datePinned;
   const { mutate: deleteScheduleMutation } = useDeleteSchedule();
   const { mutate: snoozeScheduleMutation } = useSnoozeSchedule();
   const { mutate: dismissScheduleMutation } = useDismissSchedule();
   const navigate = useNavigate();
-
-  const hasNoAssociations =
-    loaded &&
-    tasks.length === 0 &&
-    tagNotes.length === 0 &&
-    eventReminders.length === 0;
 
   // ─── Inline title editing ─────────────────────────────────────────
   const [editingTitle, setEditingTitle] = useState(false);
@@ -170,6 +174,12 @@ function TagView() {
     }
   }
 
+  function handleDeleteTag() {
+    deleteTagMutation(tagId);
+    // Leave at once: this page would only refetch a tag that is gone.
+    navigate({ to: "/tags", replace: true });
+  }
+
   function handleDropOnDate(taskId: string, date: string) {
     moveTaskToDate({ taskId, date });
   }
@@ -213,7 +223,7 @@ function TagView() {
   return (
     <div className="flex min-h-full flex-col justify-center">
       <section>
-        <header className="flex items-center gap-2 pl-8">
+        <header className="flex items-center gap-2 lg:pl-8">
           {editingTitle ? (
             <div className="flex-1">
               <input
@@ -267,10 +277,65 @@ function TagView() {
           >
             <PlusIcon className="size-5" />
           </Button>
+          {data?.tag && (
+            <>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() =>
+                  updateTagMutation({ id: tagId, pinned: !pinned })
+                }
+                aria-label={
+                  pinned ? "Unpin from navigation" : "Pin to navigation"
+                }
+                title={
+                  pinned
+                    ? "Unpin from the desktop navigation"
+                    : "Pin to the desktop navigation"
+                }
+              >
+                {pinned ? (
+                  <PinOffIcon className="size-4" />
+                ) : (
+                  <PinIcon className="size-4" />
+                )}
+              </Button>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="hover:text-destructive"
+                    aria-label="Delete tag"
+                  >
+                    <Trash2Icon className="size-4" />
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" aria-label="Delete tag">
+                  <p className="text-sm font-medium break-words">
+                    Delete &ldquo;{tagName}&rdquo;?
+                  </p>
+                  <p className="text-muted-foreground mt-1 text-sm">
+                    Tasks, notes and reminders that use this tag are kept. They
+                    only lose the tag.
+                  </p>
+                  <div className="mt-4 flex justify-end">
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      onClick={handleDeleteTag}
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                </PopoverContent>
+              </Popover>
+            </>
+          )}
         </header>
 
         {/* Inline description editing */}
-        <div className="mt-1 pr-4 pl-8">
+        <div className="mt-1 lg:pr-4 lg:pl-8">
           {editingDescription ? (
             <textarea
               ref={descTextareaRef}
@@ -323,7 +388,7 @@ function TagView() {
             )}
           </DraggableList>
           {data && tasks.length === 0 && (
-            <p className="text-muted-foreground py-8 pl-8 text-sm">
+            <p className="text-muted-foreground py-8 text-sm lg:pl-8">
               No tasks with this tag.
             </p>
           )}
@@ -331,7 +396,7 @@ function TagView() {
 
         {/* Notes with this tag */}
         {tagNotes.length > 0 && tasks.length > 0 && (
-          <div className="text-muted-foreground/20 py-1 pl-8 tracking-[0.3em] select-none">
+          <div className="text-muted-foreground/20 overflow-hidden py-1 tracking-[0.3em] whitespace-nowrap select-none lg:pl-8">
             ·······························································
           </div>
         )}
@@ -362,11 +427,11 @@ function TagView() {
         {eventReminders.length > 0 && (
           <>
             {(tasks.length > 0 || tagNotes.length > 0) && (
-              <div className="text-muted-foreground/20 py-1 pl-8 tracking-[0.3em] select-none">
+              <div className="text-muted-foreground/20 overflow-hidden py-1 tracking-[0.3em] whitespace-nowrap select-none lg:pl-8">
                 ·······························································
               </div>
             )}
-            <div className="pl-8">
+            <div className="lg:pl-8">
               {eventReminders.map((schedule) => (
                 <ReminderItem
                   key={schedule.id}
@@ -380,23 +445,6 @@ function TagView() {
               ))}
             </div>
           </>
-        )}
-
-        {hasNoAssociations && (
-          <div className="mt-6 pl-8">
-            <Button
-              variant="destructive"
-              size="sm"
-              onClick={() => {
-                deleteTagMutation(tagId, {
-                  onSuccess: () => navigate({ to: "/tags" }),
-                });
-              }}
-            >
-              <Trash2Icon className="size-4" />
-              Delete tag
-            </Button>
-          </div>
         )}
       </section>
     </div>
