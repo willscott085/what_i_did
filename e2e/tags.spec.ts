@@ -255,4 +255,45 @@ test.describe("Tags", () => {
     await row.getByRole("button", { name: "Delete task" }).click();
     await expect(task).toHaveCount(0);
   });
+
+  test("archives a tag, hides it, and brings it back", async ({ page }) => {
+    const name = await openNewTag(page);
+    await pinTag(page);
+    const pin = page.getByRole("navigation").getByRole("link", { name });
+    const link = page.getByRole("main").getByRole("link", { name });
+
+    const saved = page.waitForResponse(
+      (res) => res.request().method() === "POST" && res.ok(),
+    );
+    await page.getByRole("button", { name: "Archive tag", exact: true }).click();
+    await saved;
+    await expect(
+      page.getByRole("button", { name: "Unarchive tag" }),
+    ).toBeVisible();
+    await expect(pin).toHaveCount(0);
+
+    // Hidden on the Tags page until archived tags are shown.
+    await goToTags(page);
+    const show = page.getByRole("button", {
+      name: /^Show archived/,
+      expanded: false,
+    });
+    await expect(show).toBeVisible();
+    await expect(link).toHaveCount(0);
+
+    await page.getByLabel("Search tags").fill(name);
+    await expect(
+      page.getByText("Only archived tags match your search."),
+    ).toBeVisible();
+    await show.click();
+    await link.click();
+
+    await page.getByRole("button", { name: "Unarchive tag" }).click();
+    await expect(pin).toBeVisible();
+    await page.getByRole("link", { name: "Tags", exact: true }).click();
+    await expect(link).toBeVisible();
+
+    await link.click();
+    await deleteTag(page);
+  });
 });

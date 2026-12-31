@@ -28,8 +28,11 @@ export function TagMultiSelect({
   const containerRef = useRef<HTMLDivElement>(null);
 
   const selectedTags = allTags.filter((t) => selectedTagIds.includes(t.id));
-  const filtered = allTags.filter((t) =>
-    t.name.toLowerCase().includes(filter.toLowerCase()),
+  // Archived tags are offered only when they are selected or searched for.
+  const filtered = allTags.filter(
+    (t) =>
+      t.name.toLowerCase().includes(filter.trim().toLowerCase()) &&
+      (!t.dateArchived || filter.trim() || selectedTagIds.includes(t.id)),
   );
   const showCreate =
     !filterOnly &&
@@ -138,6 +141,11 @@ export function TagMultiSelect({
                     />
                   )}
                   <span>{tag.name}</span>
+                  {tag.dateArchived && (
+                    <span className="text-muted-foreground text-xs">
+                      Archived
+                    </span>
+                  )}
                 </button>
               </li>
             ))}

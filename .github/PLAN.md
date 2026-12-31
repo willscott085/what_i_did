@@ -1191,12 +1191,21 @@ The app has a small dataset, the schema is young, and we're about to add a third
 - [x] Hide completed tasks on the Backlog page by default — `src/routes/_app/backlog.tsx`
 - [x] Show and hide them with a "Show completed (n)" button below the open tasks
 
+### 13D: Archive Tags ✅
+
+- [x] Archive and unarchive a tag from its page — `tags.date_archived`, migration `0013_archived_tags`
+- [x] Hide archived tags on the Tags page by default, behind a "Show archived (n)" button — `src/components/ShowHiddenButton.tsx`, shared with the Backlog
+- [x] Leave archived tags out of the navigation, and out of the tag pickers until they are searched for
+
 ### Decisions (Phase 13)
 
+- **Archiving only hides a tag** — items keep it, its page still works, and unarchiving brings back its pin
+- **Creating a tag with the name of an archived tag unarchives it** — names are unique, so there is no second tag to create
+- **"Show archived" is not saved** — like "Show completed", it is off on every visit
 - **Completed tasks are hidden on the Backlog only, for now** — the day view and the tag pages still show them
 - **"Show completed" is not saved** — the Backlog opens with completed tasks hidden on every visit
 - **Pins are desktop only** — the phone tab bar has no room, but a tag can be pinned from a phone
-- **Pinning does not count as an edit** — the tag keeps its place in the Tags list
+- **Pinning and archiving do not count as edits** — the tag keeps its place in the Tags list
 
 ---
 

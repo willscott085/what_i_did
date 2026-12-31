@@ -32,6 +32,7 @@ function makeFakeTag(overrides: Partial<Tag> = {}): Tag {
     description: null,
     color: null,
     datePinned: null,
+    dateArchived: null,
     userId: "1",
     dateCreated: "2026-01-01T00:00:00Z",
     updatedAt: "2026-01-01T00:00:00Z",
@@ -240,6 +241,31 @@ describe("pinning", () => {
     expect(getTags()?.[0]).not.toHaveProperty("pinned");
     expect(mockedUpdateTag).toHaveBeenCalledWith({
       data: { id: "tag_1", pinned },
+    });
+  });
+});
+
+describe("archiving", () => {
+  it.each([
+    [true, expect.any(String)],
+    [false, null],
+  ])("sends archived=%s and shows it at once", async (archived, expected) => {
+    seedTags([
+      makeFakeTag({
+        datePinned: "2026-01-01",
+        dateArchived: archived ? null : "2026-01-01",
+      }),
+    ]);
+    mockedUpdateTag.mockReturnValue(new Promise(() => {}) as never);
+    const { result } = renderHook(() => useUpdateTag(), { wrapper });
+
+    act(() => result.current.mutate({ id: "tag_1", archived }));
+
+    await waitFor(() => expect(getTags()?.[0].dateArchived).toEqual(expected));
+    expect(getTags()?.[0]).not.toHaveProperty("archived");
+    expect(getTags()?.[0].datePinned).toBe("2026-01-01");
+    expect(mockedUpdateTag).toHaveBeenCalledWith({
+      data: { id: "tag_1", archived },
     });
   });
 });

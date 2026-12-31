@@ -7,9 +7,9 @@ import type * as Tags from "./server";
 
 vi.mock("~/db", () => import("~/tests/server-harness"));
 
-const { deleteTag, fetchTags, updateTag } = await loadServerFns<typeof Tags>(
-  "~/features/tags/server",
-);
+const { createTag, deleteTag, fetchTags, updateTag } = await loadServerFns<
+  typeof Tags
+>("~/features/tags/server");
 
 const STAMP = "2026-01-01T00:00:00.000Z";
 
@@ -56,6 +56,39 @@ describe("pinning", () => {
       null,
       null,
     ]);
+  });
+});
+
+describe("archiving", () => {
+  it("archives and unarchives, and changes nothing else", async () => {
+    await updateTag({ data: { id: "work", pinned: true } });
+    const before = await fetchTags();
+
+    await updateTag({ data: { id: "work", archived: true } });
+    const [home, work] = await fetchTags();
+    expect(home).toEqual(before[0]);
+    expect(work).toEqual({ ...before[1], dateArchived: expect.any(String) });
+
+    await updateTag({ data: { id: "work", archived: false } });
+    expect(await fetchTags()).toEqual(before);
+  });
+
+  it("unarchives a tag when its name is created again", async () => {
+    const before = await readTags();
+    await updateTag({ data: { id: "work", archived: true } });
+
+    const created = await createTag({
+      data: { name: "work", description: "Not used" },
+    });
+
+    expect(created).toMatchObject({ id: "work", dateArchived: null });
+    expect(await readTags()).toEqual(before);
+  });
+
+  it("does not archive another user's tag", async () => {
+    const before = await readTags();
+    await updateTag({ data: { id: "not-mine", archived: true } });
+    expect(await readTags()).toEqual(before);
   });
 });
 

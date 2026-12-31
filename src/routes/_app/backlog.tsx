@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { ChevronDownIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
+import { PlusIcon } from "lucide-react";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { useAppLayout } from "~/components/AppLayoutContext";
 import { ListStatus } from "~/components/ListStatus";
+import { ShowHiddenButton } from "~/components/ShowHiddenButton";
 import { SortableList } from "~/components/SortableList";
 import { TaskItem } from "~/components/TaskItem";
 import { Button } from "~/components/ui/button";
@@ -130,18 +131,12 @@ function Backlog() {
         </header>
         {!tasksQuery.data && <ListStatus queries={[tasksQuery]} />}
         <div>{renderList(activeTasks)}</div>
-        {completedTasks.length > 0 && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-muted-foreground -ml-2.5 h-11 lg:ml-5.5 lg:h-8"
-            onClick={() => setShowCompleted(!showCompleted)}
-            aria-expanded={showCompleted}
-          >
-            {showCompleted ? <ChevronDownIcon /> : <ChevronRightIcon />}
-            {`${showCompleted ? "Hide" : "Show"} completed (${completedTasks.length})`}
-          </Button>
-        )}
+        <ShowHiddenButton
+          label="completed"
+          count={completedTasks.length}
+          shown={showCompleted}
+          onToggle={() => setShowCompleted(!showCompleted)}
+        />
         {showCompleted && <div>{renderList(completedTasks)}</div>}
       </section>
     </div>

@@ -26,6 +26,7 @@ export const useCreateTag = () => {
           description: null,
           color: input.color ?? null,
           datePinned: null,
+          dateArchived: null,
           userId: "1",
           dateCreated: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
@@ -58,6 +59,7 @@ export const useUpdateTag = () => {
       description?: string | null;
       color?: string;
       pinned?: boolean;
+      archived?: boolean;
     }) => updateTag({ data: input }),
     onMutate: async (input) => {
       const byTagKey = tasksQueryKeys.byTag(input.id);
@@ -70,12 +72,12 @@ export const useUpdateTag = () => {
         tasks: unknown[];
       }>(byTagKey);
 
-      const { id: _, pinned, ...fields } = input;
+      const { id: _, pinned, archived, ...fields } = input;
+      const now = new Date().toISOString();
       const patch: Partial<Tag> = {
         ...fields,
-        ...(pinned !== undefined && {
-          datePinned: pinned ? new Date().toISOString() : null,
-        }),
+        ...(pinned !== undefined && { datePinned: pinned ? now : null }),
+        ...(archived !== undefined && { dateArchived: archived ? now : null }),
       };
 
       if (prev) {

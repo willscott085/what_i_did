@@ -62,6 +62,7 @@ export function TaskDialog({
               description: null,
               color: null,
               datePinned: null,
+              dateArchived: null,
               userId: task.userId,
               dateCreated: task.dateCreated,
               updatedAt: task.dateCreated,

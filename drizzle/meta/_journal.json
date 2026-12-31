@@ -92,6 +92,13 @@
       "when": 1798645401968,
       "tag": "0012_pinned_tags",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798753598343,
+      "tag": "0013_archived_tags",
+      "breakpoints": true
     }
   ]
 }
