@@ -19,13 +19,22 @@ export const useCreateTag = () => {
 
       const prev = queryClient.getQueryData<Tag[]>(queryKey);
 
-      if (prev) {
+      if (prev?.some((t) => t.name === input.name)) {
+        // The server returns this tag, unarchived, instead of a new one.
+        queryClient.setQueryData<Tag[]>(
+          queryKey,
+          prev.map((t) =>
+            t.name === input.name ? { ...t, dateArchived: null } : t,
+          ),
+        );
+      } else if (prev) {
         const optimistic: Tag = {
           id: `tag_optimistic_${Date.now()}`,
           name: input.name,
           description: null,
           color: input.color ?? null,
           datePinned: null,
+          dateArchived: null,
           userId: "1",
           dateCreated: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
@@ -52,12 +61,15 @@ export const useUpdateTag = () => {
 
   return useMutation({
     meta: { hasOwnErrorToast: true },
+    // One at a time, so that the last change is the one that is kept.
+    scope: { id: "update-tag" },
     mutationFn: (input: {
       id: string;
       name?: string;
       description?: string | null;
       color?: string;
       pinned?: boolean;
+      archived?: boolean;
     }) => updateTag({ data: input }),
     onMutate: async (input) => {
       const byTagKey = tasksQueryKeys.byTag(input.id);
@@ -70,12 +82,12 @@ export const useUpdateTag = () => {
         tasks: unknown[];
       }>(byTagKey);
 
-      const { id: _, pinned, ...fields } = input;
+      const { id: _, pinned, archived, ...fields } = input;
+      const now = new Date().toISOString();
       const patch: Partial<Tag> = {
         ...fields,
-        ...(pinned !== undefined && {
-          datePinned: pinned ? new Date().toISOString() : null,
-        }),
+        ...(pinned !== undefined && { datePinned: pinned ? now : null }),
+        ...(archived !== undefined && { dateArchived: archived ? now : null }),
       };
 
       if (prev) {

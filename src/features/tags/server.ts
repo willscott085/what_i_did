@@ -27,7 +27,7 @@ export const createTag = createServerFn({ method: "POST" })
 
     const id = `tag_${crypto.randomUUID()}`;
 
-    const [created] = await db
+    const [tag] = await db
       .insert(tags)
       .values({
         id,
@@ -38,15 +38,13 @@ export const createTag = createServerFn({ method: "POST" })
         dateCreated: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       })
-      .onConflictDoNothing({ target: [tags.userId, tags.name] })
+      // Return the tag that has this name, and restore it if it is archived.
+      .onConflictDoUpdate({
+        target: [tags.userId, tags.name],
+        set: { dateArchived: null },
+      })
       .returning();
-    if (created) return created;
-
-    const [existing] = await db
-      .select()
-      .from(tags)
-      .where(and(eq(tags.userId, DEFAULT_USER_ID), eq(tags.name, data.name)));
-    return existing;
+    return tag;
   });
 
 export const updateTag = createServerFn({ method: "POST" })
@@ -57,12 +55,13 @@ export const updateTag = createServerFn({ method: "POST" })
       description: z.string().max(500).optional().nullable(),
       color: z.string().max(50).optional(),
       pinned: z.boolean().optional(),
+      archived: z.boolean().optional(),
     }),
   )
   .handler(async ({ data }) => {
     console.info(`Updating tag ${data.id}...`);
 
-    const { id, pinned, ...updates } = data;
+    const { id, pinned, archived, ...updates } = data;
     const now = new Date().toISOString();
 
     if (updates.name !== undefined) {
@@ -83,10 +82,13 @@ export const updateTag = createServerFn({ method: "POST" })
       .update(tags)
       .set({
         ...updates,
-        // Pinning is not an edit, so the tag keeps its place in the list.
-        ...(pinned === undefined
+        // Pinning and archiving are not edits: the tag keeps its place in the
+        // list.
+        ...(pinned === undefined && archived === undefined
           ? { updatedAt: now }
-          : { datePinned: pinned ? now : null }),
+          : {}),
+        ...(pinned !== undefined && { datePinned: pinned ? now : null }),
+        ...(archived !== undefined && { dateArchived: archived ? now : null }),
       })
       .where(and(eq(tags.id, id), eq(tags.userId, DEFAULT_USER_ID)))
       .returning();

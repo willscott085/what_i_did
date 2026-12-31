@@ -1,6 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { PinIcon, PinOffIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
+  PinIcon,
+  PinOffIcon,
+  PlusIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAppLayout } from "~/components/AppLayoutContext";
 import { DraggableList } from "~/components/DraggableTaskList";
@@ -113,7 +120,9 @@ function TagView() {
   const { mutate: updateNoteMutation } = useUpdateNote();
   const { mutate: deleteTagMutation } = useDeleteTag();
   const { data: allTags = [] } = useQuery(fetchTagsQueryOptions());
-  const pinned = !!allTags.find((t) => t.id === tagId)?.datePinned;
+  const savedTag = allTags.find((t) => t.id === tagId);
+  const pinned = !!savedTag?.datePinned;
+  const archived = !!savedTag?.dateArchived;
   const { mutate: deleteScheduleMutation } = useDeleteSchedule();
   const { mutate: snoozeScheduleMutation } = useSnoozeSchedule();
   const { mutate: dismissScheduleMutation } = useDismissSchedule();
@@ -256,7 +265,7 @@ function TagView() {
             <h2
               role="button"
               tabIndex={0}
-              className="cursor-pointer text-lg font-medium"
+              className="min-w-0 cursor-pointer text-lg font-medium break-words"
               onClick={() => setEditingTitle(true)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
@@ -277,60 +286,82 @@ function TagView() {
           >
             <PlusIcon className="size-5" />
           </Button>
-          {data?.tag && (
+          {/* Without the tags list, it is not known if the tag is archived. */}
+          {savedTag && (
             <>
               <Button
                 variant="ghost"
                 size="icon"
                 onClick={() =>
-                  updateTagMutation({ id: tagId, pinned: !pinned })
+                  updateTagMutation({ id: tagId, archived: !archived })
                 }
-                aria-label={
-                  pinned ? "Unpin from navigation" : "Pin to navigation"
-                }
-                title={
-                  pinned
-                    ? "Unpin from the desktop navigation"
-                    : "Pin to the desktop navigation"
-                }
+                aria-label={archived ? "Unarchive tag" : "Archive tag"}
+                title={archived ? "Unarchive this tag" : "Archive this tag"}
               >
-                {pinned ? (
-                  <PinOffIcon className="size-4" />
+                {archived ? (
+                  <ArchiveRestoreIcon className="size-4" />
                 ) : (
-                  <PinIcon className="size-4" />
+                  <ArchiveIcon className="size-4" />
                 )}
               </Button>
-              <Popover>
-                <PopoverTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="hover:text-destructive"
-                    aria-label="Delete tag"
-                  >
-                    <Trash2Icon className="size-4" />
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent align="end" aria-label="Delete tag">
-                  <p className="text-sm font-medium break-words">
-                    Delete &ldquo;{tagName}&rdquo;?
-                  </p>
-                  <p className="text-muted-foreground mt-1 text-sm">
-                    Tasks, notes and reminders that use this tag are kept. They
-                    only lose the tag.
-                  </p>
-                  <div className="mt-4 flex justify-end">
-                    <Button
-                      variant="destructive"
-                      size="sm"
-                      onClick={handleDeleteTag}
-                    >
-                      Delete
-                    </Button>
-                  </div>
-                </PopoverContent>
-              </Popover>
+              {/* An archived tag is not in the navigation. This is after
+                  Archive so that Delete does not move under the pointer. */}
+              {!archived && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() =>
+                    updateTagMutation({ id: tagId, pinned: !pinned })
+                  }
+                  aria-label={
+                    pinned ? "Unpin from navigation" : "Pin to navigation"
+                  }
+                  title={
+                    pinned
+                      ? "Unpin from the desktop navigation"
+                      : "Pin to the desktop navigation"
+                  }
+                >
+                  {pinned ? (
+                    <PinOffIcon className="size-4" />
+                  ) : (
+                    <PinIcon className="size-4" />
+                  )}
+                </Button>
+              )}
             </>
+          )}
+          {data?.tag && (
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="hover:text-destructive"
+                  aria-label="Delete tag"
+                >
+                  <Trash2Icon className="size-4" />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" aria-label="Delete tag">
+                <p className="text-sm font-medium break-words">
+                  Delete &ldquo;{tagName}&rdquo;?
+                </p>
+                <p className="text-muted-foreground mt-1 text-sm">
+                  Tasks, notes and reminders that use this tag are kept. They
+                  only lose the tag.
+                </p>
+                <div className="mt-4 flex justify-end">
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    onClick={handleDeleteTag}
+                  >
+                    Delete
+                  </Button>
+                </div>
+              </PopoverContent>
+            </Popover>
           )}
         </header>
 

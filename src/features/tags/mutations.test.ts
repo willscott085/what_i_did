@@ -32,6 +32,7 @@ function makeFakeTag(overrides: Partial<Tag> = {}): Tag {
     description: null,
     color: null,
     datePinned: null,
+    dateArchived: null,
     userId: "1",
     dateCreated: "2026-01-01T00:00:00Z",
     updatedAt: "2026-01-01T00:00:00Z",
@@ -82,6 +83,17 @@ describe("useCreateTag", () => {
       expect(tags?.[1]?.color).toBe("#ff0000");
       expect(tags?.[1]?.id).toContain("tag_optimistic_");
     });
+  });
+
+  it("unarchives the tag that has the name, instead of adding one", async () => {
+    const tag = makeFakeTag({ datePinned: "2026-01-01" });
+    seedTags([{ ...tag, dateArchived: "2026-01-02" }]);
+    mockedCreateTag.mockReturnValue(new Promise(() => {}) as never);
+    const { result } = renderHook(() => useCreateTag(), { wrapper });
+
+    act(() => result.current.mutate({ name: tag.name }));
+
+    await waitFor(() => expect(getTags()).toEqual([tag]));
   });
 
   it("should use null color when not provided", async () => {
@@ -240,6 +252,58 @@ describe("pinning", () => {
     expect(getTags()?.[0]).not.toHaveProperty("pinned");
     expect(mockedUpdateTag).toHaveBeenCalledWith({
       data: { id: "tag_1", pinned },
+    });
+  });
+});
+
+describe("archiving", () => {
+  it.each([
+    [true, expect.any(String)],
+    [false, null],
+  ])("sends archived=%s and shows it at once", async (archived, expected) => {
+    seedTags([
+      makeFakeTag({
+        datePinned: "2026-01-01",
+        dateArchived: archived ? null : "2026-01-01",
+      }),
+    ]);
+    mockedUpdateTag.mockReturnValue(new Promise(() => {}) as never);
+    const { result } = renderHook(() => useUpdateTag(), { wrapper });
+
+    act(() => result.current.mutate({ id: "tag_1", archived }));
+
+    await waitFor(() => expect(getTags()?.[0].dateArchived).toEqual(expected));
+    expect(getTags()?.[0]).not.toHaveProperty("archived");
+    expect(getTags()?.[0].datePinned).toBe("2026-01-01");
+    expect(mockedUpdateTag).toHaveBeenCalledWith({
+      data: { id: "tag_1", archived },
+    });
+  });
+});
+
+describe("two quick changes", () => {
+  it("are sent one after the other", async () => {
+    seedTags([makeFakeTag()]);
+    let finishFirst = () => {};
+    mockedUpdateTag
+      .mockReturnValueOnce(
+        new Promise<void>((resolve) => (finishFirst = resolve)) as never,
+      )
+      .mockResolvedValue(undefined as never);
+    const { result } = renderHook(() => useUpdateTag(), { wrapper });
+
+    act(() => result.current.mutate({ id: "tag_1", archived: true }));
+    await waitFor(() => expect(getTags()?.[0].dateArchived).not.toBeNull());
+    act(() => result.current.mutate({ id: "tag_1", archived: false }));
+
+    // The second shows at once, but waits for the first to be saved.
+    await waitFor(() => expect(getTags()?.[0].dateArchived).toBeNull());
+    expect(mockedUpdateTag).toHaveBeenCalledTimes(1);
+
+    finishFirst();
+    await waitFor(() => expect(mockedUpdateTag).toHaveBeenCalledTimes(2));
+    expect(mockedUpdateTag).toHaveBeenLastCalledWith({
+      data: { id: "tag_1", archived: false },
     });
   });
 });

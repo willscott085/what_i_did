@@ -55,6 +55,8 @@ export const tags = pgTable(
     color: text("color"),
     /** Set while the tag is in the desktop navigation, which it orders. */
     datePinned: text("date_pinned"),
+    /** Set while the tag is archived. Items keep the tag. */
+    dateArchived: text("date_archived"),
     userId: text("user_id").notNull(),
     dateCreated: text("date_created").notNull(),
     updatedAt: text("updated_at").notNull(),

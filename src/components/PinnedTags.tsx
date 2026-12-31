@@ -3,11 +3,17 @@ import { Link } from "@tanstack/react-router";
 import { fetchTagsQueryOptions } from "~/features/tags/queries";
 import type { Tag } from "~/features/tags/types";
 
-/** Pinned tags in the desktop navigation, in the order they were pinned. */
+/**
+ * Pinned tags in the desktop navigation, in the order they were pinned. An
+ * archived tag keeps its pin, and returns here when it is unarchived.
+ */
 export function PinnedTags() {
   const { data: tags = [] } = useQuery(fetchTagsQueryOptions());
   const pinned = tags
-    .filter((tag): tag is Tag & { datePinned: string } => !!tag.datePinned)
+    .filter(
+      (tag): tag is Tag & { datePinned: string } =>
+        !!tag.datePinned && !tag.dateArchived,
+    )
     .sort((a, b) => a.datePinned.localeCompare(b.datePinned));
 
   if (pinned.length === 0) return null;
