@@ -1197,13 +1197,17 @@ The app has a small dataset, the schema is young, and we're about to add a third
 - [x] Hide archived tags on the Tags page by default, behind a "Show archived (n)" button — `src/components/ShowHiddenButton.tsx`, shared with the Backlog
 - [x] Leave archived tags out of the navigation, and out of the tag pickers until they are searched for
 
+### 13E: Hide Completed Tasks on Tag Pages ✅
+
+- [x] Hide completed tasks on every tag page by default, behind the same "Show completed (n)" button — `src/routes/_app/tag/$tagId.tsx`
+
 ### Decisions (Phase 13)
 
 - **Archiving only hides a tag** — items keep it, its page still works, and unarchiving brings back its pin
 - **Creating a tag with the name of an archived tag unarchives it** — names are unique, so there is no second tag to create
 - **"Show archived" is not saved** — like "Show completed", it is off on every visit
-- **Completed tasks are hidden on the Backlog only, for now** — the day view and the tag pages still show them
-- **"Show completed" is not saved** — the Backlog opens with completed tasks hidden on every visit
+- **The day view always shows completed tasks** — it is the record of what was done that day. The Backlog and the tag pages hide them
+- **"Show completed" is not saved** — completed tasks are hidden again on every visit
 - **Pins are desktop only** — the phone tab bar has no room, but a tag can be pinned from a phone
 - **Pinning and archiving do not count as edits** — the tag keeps its place in the Tags list
 

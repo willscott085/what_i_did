@@ -14,6 +14,7 @@ import { DraggableList } from "~/components/DraggableTaskList";
 import { ListStatus } from "~/components/ListStatus";
 import { NoteItem } from "~/components/NoteItem";
 import { ReminderItem } from "~/components/ReminderItem";
+import { ShowHiddenButton } from "~/components/ShowHiddenButton";
 import { TaskItem } from "~/components/TaskItem";
 import { Button } from "~/components/ui/button";
 import {
@@ -89,6 +90,9 @@ function TagView() {
   const tagName = data?.tag?.name ?? "Tag";
   const tagDescription = data?.tag?.description ?? null;
   const tasks = data?.tasks ?? [];
+  const openTasks = tasks.filter((t) => !t.dateCompleted);
+  const completedTasks = tasks.filter((t) => t.dateCompleted);
+  const [showCompleted, setShowCompleted] = useState(false);
 
   // Index schedules by the item they attach to so we can render a bell on
   // tasks/notes and pull ScheduleWithItem records for events in this tag.
@@ -227,6 +231,31 @@ function TagView() {
 
   function handleDismissReminder(schedule: ScheduleWithItem) {
     dismissScheduleMutation(schedule.id);
+  }
+
+  function renderTasks(tasks: Task[]) {
+    return (
+      <DraggableList
+        items={tasks}
+        onDropOnDate={handleDropOnDate}
+        onDragOverDate={setDragOverDate}
+      >
+        {(task, isDragging, dragAttributes, dragListeners) => (
+          <TaskItem
+            key={task.id}
+            task={task}
+            onEdit={handleEdit}
+            onDelete={handleDelete}
+            isDragging={isDragging}
+            dragAttributes={dragAttributes}
+            dragListeners={dragListeners}
+            hideTags
+            hideEmptyNotes
+            hasReminder={schedulesByItem.has(task.id)}
+          />
+        )}
+      </DraggableList>
+    );
   }
 
   return (
@@ -398,31 +427,21 @@ function TagView() {
         {!loaded && <ListStatus queries={queries} />}
 
         <div className="mt-4">
-          <DraggableList
-            items={tasks}
-            onDropOnDate={handleDropOnDate}
-            onDragOverDate={setDragOverDate}
-          >
-            {(task, isDragging, dragAttributes, dragListeners) => (
-              <TaskItem
-                key={task.id}
-                task={task}
-                onEdit={handleEdit}
-                onDelete={handleDelete}
-                isDragging={isDragging}
-                dragAttributes={dragAttributes}
-                dragListeners={dragListeners}
-                hideTags
-                hideEmptyNotes
-                hasReminder={schedulesByItem.has(task.id)}
-              />
-            )}
-          </DraggableList>
-          {data && tasks.length === 0 && (
+          {renderTasks(openTasks)}
+          {data && openTasks.length === 0 && (
             <p className="text-muted-foreground py-8 text-sm lg:pl-8">
-              No tasks with this tag.
+              {tasks.length > 0
+                ? "No open tasks with this tag."
+                : "No tasks with this tag."}
             </p>
           )}
+          <ShowHiddenButton
+            label="completed"
+            count={completedTasks.length}
+            shown={showCompleted}
+            onToggle={() => setShowCompleted(!showCompleted)}
+          />
+          {showCompleted && renderTasks(completedTasks)}
         </div>
 
         {/* Notes with this tag */}
