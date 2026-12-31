@@ -14,6 +14,7 @@ vi.mock("~/db", () => import("~/tests/server-harness"));
 
 const {
   completeTask,
+  createTask,
   fetchBacklogTasks,
   fetchInboxTasks,
   fetchTasksByTag,
@@ -233,14 +234,19 @@ describe("the order on a tag's page", () => {
     expect(await inTag("home")).toEqual(["b", "c", "a"]);
   });
 
-  it("puts a task that is new to the tag last", async () => {
+  it("puts tasks that are new to the tag last, and keeps them there", async () => {
     await reorderTasksInTag({
       data: { tagId: "work", taskIds: ["c", "a", "b"] },
     });
-    await insertTask("new", { sortOrder: "Zz" });
-    await updateTask({ data: { id: "new", tagIds: ["work"] } });
+    const { id: created } = await createTask({
+      data: { title: "created", tagIds: ["work"] },
+    });
+    await insertTask("tagged", { sortOrder: "Zz" });
+    await updateTask({ data: { id: "tagged", tagIds: ["work"] } });
+    expect(await inTag("work")).toEqual(["c", "a", "b", created, "tagged"]);
 
-    expect(await inTag("work")).toEqual(["c", "a", "b", "new"]);
+    await reorderTasks({ data: { taskIds: ["tagged", created] } });
+    expect(await inTag("work")).toEqual(["c", "a", "b", created, "tagged"]);
   });
 
   it("stays when a task is edited, or completed and reopened", async () => {

@@ -254,7 +254,7 @@ describe("useReorderTasksInTag", () => {
     }
   });
 
-  it("reorders that tag only, and rolls back on an error", async () => {
+  it("reorders that tag only, and undoes only the order on an error", async () => {
     let fail = () => {};
     vi.mocked(reorderTasksInTag).mockReturnValue(
       new Promise((_, reject) => (fail = () => reject(new Error()))) as never,
@@ -271,8 +271,20 @@ describe("useReorderTasksInTag", () => {
       data: { tagId: "work", taskIds: ["b", "a"] },
     });
 
+    // Deleted while the new order is being saved.
+    for (const tagId of ["home", "work"]) {
+      queryClient.setQueryData(
+        fetchTasksByTagQueryOptions(tagId).queryKey,
+        (data) =>
+          data && { ...data, tasks: data.tasks.filter((t) => t.id !== "done") },
+      );
+    }
+    seedBacklog([]);
+
     act(() => fail());
-    await waitFor(() => expect(names("work")).toEqual(["a", "b", "done"]));
+    await waitFor(() => expect(names("work")).toEqual(["a", "b"]));
+    expect(names("home")).toEqual(["a", "b"]);
+    expect(getBacklog()).toEqual([]);
   });
 
   it("is not changed by an order made in another list", async () => {

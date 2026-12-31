@@ -17,6 +17,7 @@ import { db } from "~/db";
 import { items, itemTags, tags } from "~/db/schema";
 import { DEFAULT_USER_ID } from "~/db/user";
 import {
+  addTags,
   checkContentLength,
   completedOnDate,
   insertItem,
@@ -170,13 +171,7 @@ export const updateTask = createServerFn({ method: "POST" })
           .where(
             and(eq(itemTags.itemId, id), notInArray(itemTags.tagId, tagIds)),
           );
-
-        if (tagIds.length > 0) {
-          await tx
-            .insert(itemTags)
-            .values(tagIds.map((tagId) => ({ itemId: id, tagId })))
-            .onConflictDoNothing();
-        }
+        await addTags(tx, id, tagIds);
       }
 
       return itemResult;
@@ -494,7 +489,7 @@ export const fetchTasksByTag = createServerFn({ method: "GET" })
       )
       .orderBy(
         sql`CASE WHEN ${items.dateCompleted} IS NOT NULL THEN 1 ELSE 0 END`,
-        // Nulls are last: a task that is new to the tag goes to the end.
+        // Null for every open task until the tag is ordered.
         asc(itemTags.sortOrder),
         asc(items.sortOrder),
         asc(items.dateCompleted),

@@ -8,6 +8,7 @@ import {
   relocateTask,
 } from "./cache";
 import { tasksQueryKeys } from "./consts";
+import { fetchTasksByTagQueryOptions } from "./queries";
 import {
   completeTask,
   createTask,
@@ -58,6 +59,23 @@ export const useReorderTasks = ({ onError }: { onError?: () => void } = {}) => {
 
 export const useReorderTasksInTag = (tagId: string) => {
   const queryClient = useQueryClient();
+  const { queryKey } = fetchTasksByTagQueryOptions(tagId);
+
+  // Changes only the order, so edits made in the meantime are kept.
+  function setOrder(taskIds: string[]) {
+    queryClient.setQueryData(queryKey, (data) => {
+      if (!data) return data;
+      const tasksById = new Map(data.tasks.map((t) => [t.id, t]));
+      const ordered = new Set(taskIds);
+      return {
+        ...data,
+        tasks: [
+          ...taskIds.flatMap((id) => tasksById.get(id) ?? []),
+          ...data.tasks.filter((t) => !ordered.has(t.id)),
+        ],
+      };
+    });
+  }
 
   return useMutation({
     // One at a time, so that the last order is the one that is kept.
@@ -65,25 +83,16 @@ export const useReorderTasksInTag = (tagId: string) => {
     mutationFn: (taskIds: string[]) =>
       reorderTasksInTag({ data: { tagId, taskIds } }),
     onMutate: async (taskIds) => {
-      const rollback = await optimisticTaskUpdate(queryClient, (list, key) => {
-        if (key[1] !== "byTag" || key[2] !== tagId) return list;
-
-        const tasksById = new Map(list.map((t) => [t.id, t]));
-        const moved = new Set(taskIds);
-        return [
-          ...taskIds.flatMap((id) => tasksById.get(id) ?? []),
-          ...list.filter((t) => !moved.has(t.id)),
-        ];
-      });
-
-      return { rollback };
+      await queryClient.cancelQueries({ queryKey });
+      const before = queryClient.getQueryData(queryKey)?.tasks.map((t) => t.id);
+      setOrder(taskIds);
+      return { before };
     },
     onError: (_err, _vars, ctx) => {
-      ctx?.rollback();
+      if (ctx?.before) setOrder(ctx.before);
     },
     onSettled: () => {
-      // All of them, because the rollback restores every list.
-      queryClient.invalidateQueries({ queryKey: tasksQueryKeys.all });
+      queryClient.invalidateQueries({ queryKey });
     },
   });
 };
