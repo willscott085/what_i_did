@@ -335,4 +335,54 @@ test.describe("Tags", () => {
     await expect(page.getByText("No tasks with this tag.")).toBeVisible();
     await deleteTag(page);
   });
+
+  test("keeps its own order of tasks", async ({ page }) => {
+    const name = await openNewTag(page);
+    const tasks = page.getByRole("main").getByRole("textbox", { name });
+    const titles = () =>
+      tasks.evaluateAll((els) => els.map((el) => (el as HTMLInputElement).value));
+    const [first, second] = [`First ${name}`, `Second ${name}`];
+    for (const title of [first, second]) {
+      await page.getByRole("button", { name: "Add task" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByLabel("Title").fill(title);
+      await dialog.getByRole("button", { name: "Create" }).click();
+      await expect(page.getByRole("textbox", { name: title })).toBeVisible();
+    }
+    await expect.poll(titles).toEqual([first, second]);
+
+    await page.getByRole("button", { name: "Drag to move" }).first().focus();
+    await page.keyboard.press("Space");
+    // What a screen reader is told: first over its own place, then the next.
+    const status = page.getByRole("status").filter({ hasText: /moved over/ });
+    await expect(status).toBeAttached();
+    const start = (await status.textContent())!;
+    await page.keyboard.press("ArrowDown");
+    await expect(status).not.toHaveText(start);
+    const saved = page.waitForResponse(
+      (res) => res.request().method() === "POST" && res.ok(),
+    );
+    await page.keyboard.press("Space");
+    await saved;
+    await expect.poll(titles).toEqual([second, first]);
+
+    await page.reload();
+    await page.locator("[data-hydrated]").waitFor({ state: "visible" });
+    await expect.poll(titles).toEqual([second, first]);
+
+    // The Backlog has the same tasks, in their own order.
+    await page.getByRole("link", { name: "Backlog" }).click();
+    await expect(page.getByRole("heading", { name: "Backlog" })).toBeVisible();
+    await expect.poll(titles).toEqual([first, second]);
+
+    await page.getByRole("link", { name }).first().click();
+    for (const title of [first, second]) {
+      const task = page.getByRole("textbox", { name: title });
+      const row = page.locator(".group\\/task").filter({ has: task });
+      await row.hover();
+      await row.getByRole("button", { name: "Delete task" }).click();
+      await expect(task).toHaveCount(0);
+    }
+    await deleteTag(page);
+  });
 });

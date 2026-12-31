@@ -110,6 +110,8 @@ export const itemTags = pgTable(
     tagId: text("tag_id")
       .notNull()
       .references(() => tags.id, { onDelete: "cascade" }),
+    /** Place on the tag's page. Null until the tasks there are reordered. */
+    sortOrder: sortKey("sort_order"),
   },
   (table) => [
     primaryKey({ columns: [table.itemId, table.tagId] }),

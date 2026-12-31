@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import { db } from "~/db";
 import { items, itemTags } from "~/db/schema";
@@ -67,6 +67,42 @@ export async function lastSortKey(
   return row?.max ?? null;
 }
 
+/**
+ * Add tags to an item that may have some of them. In a tag whose tasks have
+ * their own order, the item goes to the end.
+ */
+export async function addTags(
+  tx: Transaction,
+  itemId: string,
+  tagIds: string[],
+) {
+  if (tagIds.length === 0) return;
+
+  const lastKeys = await tx
+    .select({
+      tagId: itemTags.tagId,
+      key: sql<string | null>`MAX(${itemTags.sortOrder})`,
+    })
+    .from(itemTags)
+    .where(inArray(itemTags.tagId, tagIds))
+    .groupBy(itemTags.tagId);
+  const lastKeyByTag = new Map(lastKeys.map(({ tagId, key }) => [tagId, key]));
+
+  await tx
+    .insert(itemTags)
+    .values(
+      tagIds.map((tagId) => {
+        const lastKey = lastKeyByTag.get(tagId);
+        return {
+          itemId,
+          tagId,
+          sortOrder: lastKey ? generateKeyBetween(lastKey, null) : null,
+        };
+      }),
+    )
+    .onConflictDoNothing();
+}
+
 /** Insert an item with its tags, last in the list for its date. */
 export async function insertItem(
   tx: Transaction,
@@ -101,11 +137,7 @@ export async function insertItem(
     })
     .returning();
 
-  if (tagIds.length > 0) {
-    await tx
-      .insert(itemTags)
-      .values(tagIds.map((tagId) => ({ itemId: id, tagId })));
-  }
+  await addTags(tx, id, tagIds);
 
   return created;
 }

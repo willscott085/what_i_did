@@ -8,12 +8,14 @@ import {
   relocateTask,
 } from "./cache";
 import { tasksQueryKeys } from "./consts";
+import { fetchTasksByTagQueryOptions } from "./queries";
 import {
   completeTask,
   createTask,
   deleteTask,
   moveTaskToDate,
   reorderTasks,
+  reorderTasksInTag,
   updateTask,
 } from "./server";
 import { CreateTaskInput, UpdateTaskInput } from "./types";
@@ -27,7 +29,10 @@ export const useReorderTasks = ({ onError }: { onError?: () => void } = {}) => {
       const newKeys = generateNKeysBetween(null, null, taskIds.length);
       const reorderedIds = new Set(taskIds);
 
-      const rollback = await optimisticTaskUpdate(queryClient, (list) => {
+      const rollback = await optimisticTaskUpdate(queryClient, (list, key) => {
+        // A tag's page has its own order.
+        if (key[1] === "byTag") return list;
+
         const tasksById = new Map(list.map((t) => [t.id, t]));
         // Only the list that was reordered holds every one of these.
         if (!taskIds.every((id) => tasksById.has(id))) return list;
@@ -48,6 +53,46 @@ export const useReorderTasks = ({ onError }: { onError?: () => void } = {}) => {
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: tasksQueryKeys.all });
+    },
+  });
+};
+
+export const useReorderTasksInTag = (tagId: string) => {
+  const queryClient = useQueryClient();
+  const { queryKey } = fetchTasksByTagQueryOptions(tagId);
+
+  // Changes only the order, so edits made in the meantime are kept.
+  function setOrder(taskIds: string[]) {
+    queryClient.setQueryData(queryKey, (data) => {
+      if (!data) return data;
+      const tasksById = new Map(data.tasks.map((t) => [t.id, t]));
+      const ordered = new Set(taskIds);
+      return {
+        ...data,
+        tasks: [
+          ...taskIds.flatMap((id) => tasksById.get(id) ?? []),
+          ...data.tasks.filter((t) => !ordered.has(t.id)),
+        ],
+      };
+    });
+  }
+
+  return useMutation({
+    // One at a time, so that the last order is the one that is kept.
+    scope: { id: "reorder-tasks-in-tag" },
+    mutationFn: (taskIds: string[]) =>
+      reorderTasksInTag({ data: { tagId, taskIds } }),
+    onMutate: async (taskIds) => {
+      await queryClient.cancelQueries({ queryKey });
+      const before = queryClient.getQueryData(queryKey)?.tasks.map((t) => t.id);
+      setOrder(taskIds);
+      return { before };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.before) setOrder(ctx.before);
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey });
     },
   });
 };

@@ -123,7 +123,10 @@ describe("deleteTag", () => {
       before,
     );
     expect(
-      await db.select().from(itemTags).orderBy(asc(itemTags.itemId)),
+      await db
+        .select({ itemId: itemTags.itemId, tagId: itemTags.tagId })
+        .from(itemTags)
+        .orderBy(asc(itemTags.itemId)),
     ).toEqual([
       { itemId: "event", tagId: "home" },
       { itemId: "note", tagId: "home" },

@@ -34,9 +34,10 @@ describe("SortableList", () => {
   });
 
   it.each([
-    ["another day", "2026-01-06", [], ["a", "2026-01-06"]],
-    ["its own day", "2026-01-05", ["a"], null],
-  ])("handles a drop on %s", async (_name, target, shown, dropped) => {
+    ["another day", "2026-01-06", false, [], ["a", "2026-01-06"]],
+    ["its own day", "2026-01-05", false, ["a"], null],
+    ["a day, with keepOrder", "2026-01-06", true, ["a"], ["a", "2026-01-06"]],
+  ])("handles a drop on %s", async (_name, target, keep, shown, dropped) => {
     const user = userEvent.setup();
     const onDropOnDate = vi.fn();
     render(
@@ -45,6 +46,7 @@ describe("SortableList", () => {
         <SortableList
           items={[task("a", "a0")]}
           date="2026-01-05"
+          keepOrder={keep}
           onReorder={vi.fn()}
           onDropOnDate={onDropOnDate}
         >

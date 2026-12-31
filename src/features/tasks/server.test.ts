@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { items } from "~/db/schema";
+import { items, itemTags, tags } from "~/db/schema";
 import {
   db,
   loadServerFns,
@@ -12,8 +12,18 @@ import type * as Tasks from "./server";
 
 vi.mock("~/db", () => import("~/tests/server-harness"));
 
-const { fetchTasksForDate, fetchInboxTasks, fetchTaskWithRelations } =
-  await loadServerFns<typeof Tasks>("~/features/tasks/server");
+const {
+  completeTask,
+  createTask,
+  fetchBacklogTasks,
+  fetchInboxTasks,
+  fetchTasksByTag,
+  fetchTasksForDate,
+  fetchTaskWithRelations,
+  reorderTasks,
+  reorderTasksInTag,
+  updateTask,
+} = await loadServerFns<typeof Tasks>("~/features/tasks/server");
 
 const STAMP = "2026-01-01T00:00:00.000Z";
 
@@ -184,4 +194,87 @@ it("lists a task's subtasks in the order they were added", async () => {
     "second-b",
     "third",
   ]);
+});
+
+describe("the order on a tag's page", () => {
+  const inTag = async (tagId: string) =>
+    (await fetchTasksByTag({ data: { tagId } })).tasks.map((t) => t.id);
+  const inBacklog = async () => (await fetchBacklogTasks()).map((t) => t.id);
+
+  beforeEach(async () => {
+    for (const id of ["home", "work"]) {
+      await db.insert(tags).values({
+        id,
+        name: id,
+        userId: "1",
+        dateCreated: STAMP,
+        updatedAt: STAMP,
+      });
+    }
+    for (const [i, id] of ["a", "b", "c"].entries()) {
+      await insertTask(id, { sortOrder: `a${i}` });
+      await db.insert(itemTags).values([
+        { itemId: id, tagId: "home" },
+        { itemId: id, tagId: "work" },
+      ]);
+    }
+  });
+
+  it("is separate from the other lists", async () => {
+    await reorderTasksInTag({
+      data: { tagId: "work", taskIds: ["c", "a", "b"] },
+    });
+    expect(await inTag("work")).toEqual(["c", "a", "b"]);
+    expect(await inTag("home")).toEqual(["a", "b", "c"]);
+    expect(await inBacklog()).toEqual(["a", "b", "c"]);
+
+    await reorderTasks({ data: { taskIds: ["b", "c", "a"] } });
+    expect(await inTag("work")).toEqual(["c", "a", "b"]);
+    // Not ordered yet, so it follows the usual order.
+    expect(await inTag("home")).toEqual(["b", "c", "a"]);
+  });
+
+  it("puts tasks that are new to the tag last, and keeps them there", async () => {
+    await reorderTasksInTag({
+      data: { tagId: "work", taskIds: ["c", "a", "b"] },
+    });
+    const { id: created } = await createTask({
+      data: { title: "created", tagIds: ["work"] },
+    });
+    await insertTask("tagged", { sortOrder: "Zz" });
+    await updateTask({ data: { id: "tagged", tagIds: ["work"] } });
+    expect(await inTag("work")).toEqual(["c", "a", "b", created, "tagged"]);
+
+    await reorderTasks({ data: { taskIds: ["tagged", created] } });
+    expect(await inTag("work")).toEqual(["c", "a", "b", created, "tagged"]);
+  });
+
+  it("stays when a task is edited, or completed and reopened", async () => {
+    await reorderTasksInTag({
+      data: { tagId: "work", taskIds: ["c", "a", "b"] },
+    });
+    await updateTask({ data: { id: "c", tagIds: ["work"] } });
+    expect(await inTag("work")).toEqual(["c", "a", "b"]);
+    expect(await inTag("home")).toEqual(["a", "b"]);
+
+    await completeTask({ data: { taskId: "c", dateCompleted: STAMP } });
+    expect(await inTag("work")).toEqual(["a", "b", "c"]);
+    await completeTask({ data: { taskId: "c", dateCompleted: null } });
+    expect(await inTag("work")).toEqual(["c", "a", "b"]);
+
+    await updateTask({ data: { id: "c", tagIds: [] } });
+    expect(await inTag("work")).toEqual(["a", "b"]);
+  });
+
+  it("does not change another user's tasks", async () => {
+    await insertTask("theirs", { userId: "2" });
+    await db.insert(itemTags).values({ itemId: "theirs", tagId: "work" });
+    await reorderTasksInTag({ data: { tagId: "work", taskIds: ["theirs"] } });
+
+    const [link] = await db
+      .select()
+      .from(itemTags)
+      .where(eq(itemTags.itemId, "theirs"));
+    expect(link.sortOrder).toBeNull();
+  });
 });
