@@ -8,11 +8,13 @@ import {
   useDeleteTask,
   useMoveTaskToDate,
   useReorderTasks,
+  useReorderTasksInTag,
   useUpdateFullTask,
 } from "./mutations";
 import {
   fetchBacklogTasksQueryOptions,
   fetchSubtasksQueryOptions,
+  fetchTasksByTagQueryOptions,
 } from "./queries";
 import { Task } from "./types";
 
@@ -22,6 +24,7 @@ vi.mock("./server", () => ({
   deleteTask: vi.fn(),
   moveTaskToDate: vi.fn(),
   reorderTasks: vi.fn(),
+  reorderTasksInTag: vi.fn(),
   updateTask: vi.fn(),
 }));
 
@@ -31,6 +34,7 @@ import {
   deleteTask,
   moveTaskToDate,
   reorderTasks,
+  reorderTasksInTag,
   updateTask,
 } from "./server";
 
@@ -230,6 +234,55 @@ describe("useDeleteTask", () => {
 
     const byDate = queryClient.getQueryData<Task[]>(byDateKey);
     expect(byDate).toHaveLength(1);
+  });
+});
+
+describe("useReorderTasksInTag", () => {
+  const names = (tagId: string) =>
+    queryClient
+      .getQueryData(fetchTasksByTagQueryOptions(tagId).queryKey)
+      ?.tasks.map((t) => t.id);
+
+  beforeEach(() => {
+    const tasks = ["a", "b", "done"].map((id) => makeFakeTask({ id }));
+    seedBacklog(tasks);
+    for (const tagId of ["home", "work"]) {
+      queryClient.setQueryData(fetchTasksByTagQueryOptions(tagId).queryKey, {
+        tag: { name: tagId, description: null },
+        tasks,
+      });
+    }
+  });
+
+  it("reorders that tag only, and rolls back on an error", async () => {
+    let fail = () => {};
+    vi.mocked(reorderTasksInTag).mockReturnValue(
+      new Promise((_, reject) => (fail = () => reject(new Error()))) as never,
+    );
+    const { result } = renderHook(() => useReorderTasksInTag("work"), {
+      wrapper,
+    });
+
+    act(() => result.current.mutate(["b", "a"]));
+    await waitFor(() => expect(names("work")).toEqual(["b", "a", "done"]));
+    expect(names("home")).toEqual(["a", "b", "done"]);
+    expect(getBacklog()?.map((t) => t.id)).toEqual(["a", "b", "done"]);
+    expect(reorderTasksInTag).toHaveBeenCalledWith({
+      data: { tagId: "work", taskIds: ["b", "a"] },
+    });
+
+    act(() => fail());
+    await waitFor(() => expect(names("work")).toEqual(["a", "b", "done"]));
+  });
+
+  it("is not changed by an order made in another list", async () => {
+    mockedReorderTasks.mockReturnValue(new Promise(() => {}) as never);
+    const { result } = renderHook(() => useReorderTasks(), { wrapper });
+
+    act(() => result.current.mutate(["b", "a"]));
+
+    await waitFor(() => expect(getBacklog()?.[0].id).toBe("b"));
+    expect(names("work")).toEqual(["a", "b", "done"]);
   });
 });
 

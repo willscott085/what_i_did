@@ -8,13 +8,21 @@ import {
   PlusIcon,
   Trash2Icon,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useAppLayout } from "~/components/AppLayoutContext";
 import { DraggableList } from "~/components/DraggableTaskList";
 import { ListStatus } from "~/components/ListStatus";
 import { NoteItem } from "~/components/NoteItem";
 import { ReminderItem } from "~/components/ReminderItem";
 import { ShowHiddenButton } from "~/components/ShowHiddenButton";
+import { SortableList } from "~/components/SortableList";
 import { TaskItem } from "~/components/TaskItem";
 import { Button } from "~/components/ui/button";
 import {
@@ -36,7 +44,11 @@ import { schedulesQueryOptions } from "~/features/schedules/queries";
 import type { ScheduleWithItem } from "~/features/schedules/types";
 import { useDeleteTag, useUpdateTag } from "~/features/tags/mutations";
 import { fetchTagsQueryOptions } from "~/features/tags/queries";
-import { useDeleteTask, useMoveTaskToDate } from "~/features/tasks/mutations";
+import {
+  useDeleteTask,
+  useMoveTaskToDate,
+  useReorderTasksInTag,
+} from "~/features/tasks/mutations";
 import { fetchTasksByTagQueryOptions } from "~/features/tasks/queries";
 import { Task } from "~/features/tasks/types";
 import { useNow } from "~/hooks/useNow";
@@ -89,9 +101,15 @@ function TagView() {
   );
   const tagName = data?.tag?.name ?? "Tag";
   const tagDescription = data?.tag?.description ?? null;
-  const tasks = data?.tasks ?? [];
-  const openTasks = tasks.filter((t) => !t.dateCompleted);
-  const completedTasks = tasks.filter((t) => t.dateCompleted);
+  // Memoized: SortableList drops a pending drag order when `items` changes.
+  const [openTasks, completedTasks] = useMemo(() => {
+    const tasks = data?.tasks ?? [];
+    return [
+      tasks.filter((t) => !t.dateCompleted),
+      tasks.filter((t) => t.dateCompleted),
+    ];
+  }, [data?.tasks]);
+  const hasTasks = openTasks.length + completedTasks.length > 0;
   const [showCompleted, setShowCompleted] = useState(false);
 
   // Index schedules by the item they attach to so we can render a bell on
@@ -117,8 +135,15 @@ function TagView() {
 
   const now = useNow(30_000);
 
+  const hydrated = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
+
   const { mutate: deleteTaskMutation } = useDeleteTask();
   const { mutate: moveTaskToDate } = useMoveTaskToDate();
+  const { mutate: reorderTasks } = useReorderTasksInTag(tagId);
   const { mutate: updateTagMutation } = useUpdateTag();
   const { mutate: deleteNoteMutation } = useDeleteNote();
   const { mutate: updateNoteMutation } = useUpdateNote();
@@ -233,28 +258,25 @@ function TagView() {
     dismissScheduleMutation(schedule.id);
   }
 
-  function renderTasks(tasks: Task[]) {
+  function renderTask(
+    task: Task,
+    isDragging = false,
+    dragAttributes?: ComponentProps<typeof TaskItem>["dragAttributes"],
+    dragListeners?: ComponentProps<typeof TaskItem>["dragListeners"],
+  ) {
     return (
-      <DraggableList
-        items={tasks}
-        onDropOnDate={handleDropOnDate}
-        onDragOverDate={setDragOverDate}
-      >
-        {(task, isDragging, dragAttributes, dragListeners) => (
-          <TaskItem
-            key={task.id}
-            task={task}
-            onEdit={handleEdit}
-            onDelete={handleDelete}
-            isDragging={isDragging}
-            dragAttributes={dragAttributes}
-            dragListeners={dragListeners}
-            hideTags
-            hideEmptyNotes
-            hasReminder={schedulesByItem.has(task.id)}
-          />
-        )}
-      </DraggableList>
+      <TaskItem
+        key={task.id}
+        task={task}
+        onEdit={handleEdit}
+        onDelete={handleDelete}
+        isDragging={isDragging}
+        dragAttributes={dragAttributes}
+        dragListeners={dragListeners}
+        hideTags
+        hideEmptyNotes
+        hasReminder={schedulesByItem.has(task.id)}
+      />
     );
   }
 
@@ -427,10 +449,22 @@ function TagView() {
         {!loaded && <ListStatus queries={queries} />}
 
         <div className="mt-4">
-          {renderTasks(openTasks)}
+          {hydrated ? (
+            <SortableList
+              items={openTasks}
+              keepOrder
+              onReorder={(taskIds) => reorderTasks(taskIds)}
+              onDropOnDate={handleDropOnDate}
+              onDragOverDate={setDragOverDate}
+            >
+              {renderTask}
+            </SortableList>
+          ) : (
+            <ul>{openTasks.map((task) => renderTask(task))}</ul>
+          )}
           {data && openTasks.length === 0 && (
             <p className="text-muted-foreground py-8 text-sm lg:pl-8">
-              {tasks.length > 0
+              {hasTasks
                 ? "No open tasks with this tag."
                 : "No tasks with this tag."}
             </p>
@@ -441,11 +475,19 @@ function TagView() {
             shown={showCompleted}
             onToggle={() => setShowCompleted(!showCompleted)}
           />
-          {showCompleted && renderTasks(completedTasks)}
+          {showCompleted && (
+            <DraggableList
+              items={completedTasks}
+              onDropOnDate={handleDropOnDate}
+              onDragOverDate={setDragOverDate}
+            >
+              {renderTask}
+            </DraggableList>
+          )}
         </div>
 
         {/* Notes with this tag */}
-        {tagNotes.length > 0 && tasks.length > 0 && (
+        {tagNotes.length > 0 && hasTasks && (
           <div className="text-muted-foreground/20 overflow-hidden py-1 tracking-[0.3em] whitespace-nowrap select-none lg:pl-8">
             ·······························································
           </div>
@@ -476,7 +518,7 @@ function TagView() {
 
         {eventReminders.length > 0 && (
           <>
-            {(tasks.length > 0 || tagNotes.length > 0) && (
+            {(hasTasks || tagNotes.length > 0) && (
               <div className="text-muted-foreground/20 overflow-hidden py-1 tracking-[0.3em] whitespace-nowrap select-none lg:pl-8">
                 ·······························································
               </div>

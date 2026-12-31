@@ -7,10 +7,11 @@ import {
   isNotNull,
   isNull,
   lte,
+  notInArray,
   or,
   sql,
 } from "drizzle-orm";
-import { generateKeyBetween } from "fractional-indexing";
+import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import z from "zod";
 import { db } from "~/db";
 import { items, itemTags, tags } from "~/db/schema";
@@ -163,12 +164,18 @@ export const updateTask = createServerFn({ method: "POST" })
         .returning();
 
       if (itemResult && tagIds !== undefined) {
-        await tx.delete(itemTags).where(eq(itemTags.itemId, id));
+        // Tags that stay keep their row, which holds the task's place there.
+        await tx
+          .delete(itemTags)
+          .where(
+            and(eq(itemTags.itemId, id), notInArray(itemTags.tagId, tagIds)),
+          );
 
         if (tagIds.length > 0) {
           await tx
             .insert(itemTags)
-            .values(tagIds.map((tagId) => ({ itemId: id, tagId })));
+            .values(tagIds.map((tagId) => ({ itemId: id, tagId })))
+            .onConflictDoNothing();
         }
       }
 
@@ -188,6 +195,32 @@ export const reorderTasks = createServerFn({ method: "POST" })
     console.info(`Reordering ${data.taskIds.length} tasks...`);
 
     await reorderItems(DEFAULT_USER_ID, "task", data.taskIds);
+  });
+
+/** Order the tasks on a tag's page. Their order in other lists is separate. */
+export const reorderTasksInTag = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      tagId: idString,
+      taskIds: z.array(idString).min(1).max(10_000),
+    }),
+  )
+  .handler(async ({ data: { tagId, taskIds } }) => {
+    console.info(`Reordering ${taskIds.length} tasks in tag ${tagId}...`);
+
+    const newKeys = generateNKeysBetween(null, null, taskIds.length);
+    const valuesList = sql.join(
+      taskIds.map((id, i) => sql`(${id}, ${newKeys[i]})`),
+      sql`, `,
+    );
+
+    await db.execute(
+      sql`UPDATE item_tags SET sort_order = v.sort_order
+          FROM (VALUES ${valuesList}) AS v(id, sort_order), items
+          WHERE item_tags.item_id = v.id AND item_tags.tag_id = ${tagId}
+            AND items.id = v.id AND items.user_id = ${DEFAULT_USER_ID}
+            AND items.type = 'task'`,
+    );
   });
 
 export const createTask = createServerFn({ method: "POST" })
@@ -461,6 +494,8 @@ export const fetchTasksByTag = createServerFn({ method: "GET" })
       )
       .orderBy(
         sql`CASE WHEN ${items.dateCompleted} IS NOT NULL THEN 1 ELSE 0 END`,
+        // Nulls are last: a task that is new to the tag goes to the end.
+        asc(itemTags.sortOrder),
         asc(items.sortOrder),
         asc(items.dateCompleted),
         asc(items.id),

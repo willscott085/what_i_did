@@ -40,6 +40,11 @@ interface SortableListProps<T extends SortableEntry> {
   items: T[];
   /** The day this list shows. Dropping an item on it changes nothing. */
   date?: string;
+  /**
+   * For a list that is not of one day: keep the order of `items`, instead of
+   * sorting them by `sortOrder`, and keep an item that is dropped on a day.
+   */
+  keepOrder?: boolean;
   onReorder: (itemIds: string[]) => void;
   onDragActiveChange?: (itemId: string | null) => void;
   onDropOnDate?: (itemId: string, date: string) => void;
@@ -63,6 +68,7 @@ interface SortableListProps<T extends SortableEntry> {
 export function SortableList<T extends SortableEntry>({
   items: allItems,
   date,
+  keepOrder = false,
   onReorder,
   onDragActiveChange,
   onDropOnDate,
@@ -70,16 +76,14 @@ export function SortableList<T extends SortableEntry>({
   children,
   completedChildren,
 }: SortableListProps<T>) {
-  const incompleteItems = useMemo(
-    () =>
-      allItems
-        .filter((t) => !t.dateCompleted)
-        // By byte, as the database does. Ties keep the server's order.
-        .sort((a, b) =>
-          a.sortOrder < b.sortOrder ? -1 : a.sortOrder > b.sortOrder ? 1 : 0,
-        ),
-    [allItems],
-  );
+  const incompleteItems = useMemo(() => {
+    const incomplete = allItems.filter((t) => !t.dateCompleted);
+    if (keepOrder) return incomplete;
+    // By byte, as the database does. Ties keep the server's order.
+    return incomplete.sort((a, b) =>
+      a.sortOrder < b.sortOrder ? -1 : a.sortOrder > b.sortOrder ? 1 : 0,
+    );
+  }, [allItems, keepOrder]);
   const completedItems = useMemo(
     () => allItems.filter((t) => !!t.dateCompleted),
     [allItems],
@@ -165,10 +169,14 @@ export function SortableList<T extends SortableEntry>({
 
       // Drop on calendar date
       if (calDate && draggedId) {
-        setLocalOrder({
-          ids: ids.filter((id) => id !== draggedId),
-          forServerIds: serverIds,
-        });
+        setLocalOrder(
+          keepOrder
+            ? null
+            : {
+                ids: ids.filter((id) => id !== draggedId),
+                forServerIds: serverIds,
+              },
+        );
         onDropOnDate?.(draggedId, calDate);
         return;
       }
@@ -190,6 +198,7 @@ export function SortableList<T extends SortableEntry>({
     [
       activeId,
       date,
+      keepOrder,
       ids,
       serverIds,
       onReorder,

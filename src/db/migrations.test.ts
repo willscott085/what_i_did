@@ -151,7 +151,7 @@ describe("0004 unified items", () => {
       }),
     ]);
     expect(
-      await rows("SELECT * FROM item_tags ORDER BY item_id, tag_id"),
+      await rows("SELECT item_id, tag_id FROM item_tags ORDER BY item_id, tag_id"),
     ).toEqual([
       { item_id: "child", tag_id: "home" },
       { item_id: "open", tag_id: "home" },
@@ -515,7 +515,9 @@ describe("0011 indexes, checks and sort keys", () => {
       { id: "d", name: "work (2)" },
       { id: "e", name: "work" },
     ]);
-    expect((await db.query("SELECT * FROM item_tags")).rows).toEqual([
+    expect(
+      (await db.query("SELECT item_id, tag_id FROM item_tags")).rows,
+    ).toEqual([
       { item_id: "itm", tag_id: "b" },
     ]);
   });

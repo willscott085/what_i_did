@@ -1201,8 +1201,14 @@ The app has a small dataset, the schema is young, and we're about to add a third
 
 - [x] Hide completed tasks on every tag page by default, behind the same "Show completed (n)" button — `src/routes/_app/tag/$tagId.tsx`
 
+### 13F: Order Tasks on a Tag Page ✅
+
+- [x] Drag open tasks into any order on a tag page — `item_tags.sort_order`, migration `0014_tag_task_order`, `reorderTasksInTag`
+- [x] Keep a task's place when its other tags are edited, and put tasks that are new to the tag at the end
+
 ### Decisions (Phase 13)
 
+- **Each tag has its own order** — a tag mixes days and the Backlog, and `items.sort_order` changes when a task moves or rolls over to today. Ordering a tag does not change any other list
 - **Archiving only hides a tag** — items keep it, its page still works, and unarchiving brings back its pin
 - **Creating a tag with the name of an archived tag unarchives it** — names are unique, so there is no second tag to create
 - **"Show archived" is not saved** — like "Show completed", it is off on every visit

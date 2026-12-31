@@ -1,0 +1,1 @@
+ALTER TABLE "item_tags" ADD COLUMN "sort_order" text COLLATE "C";

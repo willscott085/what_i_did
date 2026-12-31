@@ -14,6 +14,7 @@ import {
   deleteTask,
   moveTaskToDate,
   reorderTasks,
+  reorderTasksInTag,
   updateTask,
 } from "./server";
 import { CreateTaskInput, UpdateTaskInput } from "./types";
@@ -27,7 +28,10 @@ export const useReorderTasks = ({ onError }: { onError?: () => void } = {}) => {
       const newKeys = generateNKeysBetween(null, null, taskIds.length);
       const reorderedIds = new Set(taskIds);
 
-      const rollback = await optimisticTaskUpdate(queryClient, (list) => {
+      const rollback = await optimisticTaskUpdate(queryClient, (list, key) => {
+        // A tag's page has its own order.
+        if (key[1] === "byTag") return list;
+
         const tasksById = new Map(list.map((t) => [t.id, t]));
         // Only the list that was reordered holds every one of these.
         if (!taskIds.every((id) => tasksById.has(id))) return list;
@@ -47,6 +51,38 @@ export const useReorderTasks = ({ onError }: { onError?: () => void } = {}) => {
       onError?.();
     },
     onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: tasksQueryKeys.all });
+    },
+  });
+};
+
+export const useReorderTasksInTag = (tagId: string) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    // One at a time, so that the last order is the one that is kept.
+    scope: { id: "reorder-tasks-in-tag" },
+    mutationFn: (taskIds: string[]) =>
+      reorderTasksInTag({ data: { tagId, taskIds } }),
+    onMutate: async (taskIds) => {
+      const rollback = await optimisticTaskUpdate(queryClient, (list, key) => {
+        if (key[1] !== "byTag" || key[2] !== tagId) return list;
+
+        const tasksById = new Map(list.map((t) => [t.id, t]));
+        const moved = new Set(taskIds);
+        return [
+          ...taskIds.flatMap((id) => tasksById.get(id) ?? []),
+          ...list.filter((t) => !moved.has(t.id)),
+        ];
+      });
+
+      return { rollback };
+    },
+    onError: (_err, _vars, ctx) => {
+      ctx?.rollback();
+    },
+    onSettled: () => {
+      // All of them, because the rollback restores every list.
       queryClient.invalidateQueries({ queryKey: tasksQueryKeys.all });
     },
   });
