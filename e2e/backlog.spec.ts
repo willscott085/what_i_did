@@ -60,7 +60,7 @@ test.describe("Backlog", () => {
     await deleteTask(page, taskName);
   });
 
-  test("should complete a task in the backlog", async ({ page }) => {
+  test("should hide completed tasks until they are shown", async ({ page }) => {
     await waitForHydration(page);
 
     await page.getByRole("link", { name: "Backlog" }).click();
@@ -74,14 +74,37 @@ test.describe("Backlog", () => {
 
     const taskInput = page.getByRole("textbox", { name: taskName });
     const taskRow = page.locator(".group\\/task").filter({ has: taskInput });
-    const checkboxId = await taskRow.getByRole("checkbox").getAttribute("id");
-    const pinnedCheckbox = page.locator(`[id="${checkboxId}"]`);
+    const checkbox = taskRow.getByRole("checkbox");
 
-    await pinnedCheckbox.click();
-    await expect(pinnedCheckbox).toBeChecked();
+    await checkbox.click();
+    await expect(taskInput).toHaveCount(0);
 
-    await pinnedCheckbox.click();
-    await expect(pinnedCheckbox).not.toBeChecked();
+    await page.getByRole("button", { name: /^Show completed/ }).click();
+    await expect(checkbox).toBeChecked();
+
+    await page
+      .getByRole("button", { name: /^Hide completed/, expanded: true })
+      .click();
+    await expect(taskInput).toHaveCount(0);
+
+    // Hidden again on the next visit, even if they were shown before.
+    await page.getByRole("button", { name: /^Show completed/ }).click();
+    await expect(checkbox).toBeChecked();
+    await page.getByRole("link", { name: "Notes" }).click();
+    // The URL changes before the page does.
+    await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
+    await page.getByRole("link", { name: "Backlog" }).click();
+    const show = page.getByRole("button", {
+      name: /^Show completed/,
+      expanded: false,
+    });
+    await expect(show).toBeVisible();
+    await expect(taskInput).toHaveCount(0);
+
+    // A completed task can be reopened.
+    await show.click();
+    await checkbox.click();
+    await expect(checkbox).not.toBeChecked();
 
     await deleteTask(page, taskName);
   });

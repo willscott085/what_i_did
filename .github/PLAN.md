@@ -1186,8 +1186,15 @@ The app has a small dataset, the schema is young, and we're about to add a third
 - [x] Offer "Delete tag" on every tag page, not only on empty tags, with a confirmation
 - [x] Keep the tasks, notes and reminders, and remove only the tag from them
 
+### 13C: Hide Completed Tasks in the Backlog ✅
+
+- [x] Hide completed tasks on the Backlog page by default — `src/routes/_app/backlog.tsx`
+- [x] Show and hide them with a "Show completed (n)" button below the open tasks
+
 ### Decisions (Phase 13)
 
+- **Completed tasks are hidden on the Backlog only, for now** — the day view and the tag pages still show them
+- **"Show completed" is not saved** — the Backlog opens with completed tasks hidden on every visit
 - **Pins are desktop only** — the phone tab bar has no room, but a tag can be pinned from a phone
 - **Pinning does not count as an edit** — the tag keeps its place in the Tags list
 
