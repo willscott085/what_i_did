@@ -296,4 +296,43 @@ test.describe("Tags", () => {
     await link.click();
     await deleteTag(page);
   });
+
+  test("hides completed tasks, but not on their day", async ({ page }) => {
+    const name = await openNewTag(page);
+    const taskName = `Done ${name}`;
+    await page.getByRole("button", { name: "Add task" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Title").fill(taskName);
+    await dialog.getByRole("button", { name: "Create" }).click();
+    const task = page.getByRole("textbox", { name: taskName });
+    const row = page.locator(".group\\/task").filter({ has: task });
+    const checkbox = row.getByRole("checkbox");
+    // Shown once it is saved, so the next POST is the completion.
+    await expect(task).toBeVisible();
+
+    const saved = page.waitForResponse(
+      (res) => res.request().method() === "POST" && res.ok(),
+    );
+    await checkbox.click();
+    await saved;
+    await expect(page.getByText("No open tasks with this tag.")).toBeVisible();
+    await expect(task).toHaveCount(0);
+
+    // The day it was completed on still shows it.
+    await page.goto("/");
+    await page.locator("[data-hydrated]").waitFor({ state: "visible" });
+    await expect(checkbox).toBeChecked();
+    await row.getByRole("link", { name }).click();
+
+    await page.getByRole("button", { name: "Show completed (1)" }).click();
+    await expect(checkbox).toBeChecked();
+    await page.getByRole("button", { name: "Hide completed (1)" }).click();
+    await expect(task).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Show completed (1)" }).click();
+    await row.hover();
+    await row.getByRole("button", { name: "Delete task" }).click();
+    await expect(page.getByText("No tasks with this tag.")).toBeVisible();
+    await deleteTag(page);
+  });
 });
