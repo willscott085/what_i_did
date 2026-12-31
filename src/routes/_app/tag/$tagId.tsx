@@ -286,7 +286,8 @@ function TagView() {
           >
             <PlusIcon className="size-5" />
           </Button>
-          {data?.tag && (
+          {/* Without the tags list, it is not known if the tag is archived. */}
+          {savedTag && (
             <>
               <Button
                 variant="ghost"
@@ -328,37 +329,39 @@ function TagView() {
                   )}
                 </Button>
               )}
-              <Popover>
-                <PopoverTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="hover:text-destructive"
-                    aria-label="Delete tag"
-                  >
-                    <Trash2Icon className="size-4" />
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent align="end" aria-label="Delete tag">
-                  <p className="text-sm font-medium break-words">
-                    Delete &ldquo;{tagName}&rdquo;?
-                  </p>
-                  <p className="text-muted-foreground mt-1 text-sm">
-                    Tasks, notes and reminders that use this tag are kept. They
-                    only lose the tag.
-                  </p>
-                  <div className="mt-4 flex justify-end">
-                    <Button
-                      variant="destructive"
-                      size="sm"
-                      onClick={handleDeleteTag}
-                    >
-                      Delete
-                    </Button>
-                  </div>
-                </PopoverContent>
-              </Popover>
             </>
+          )}
+          {data?.tag && (
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="hover:text-destructive"
+                  aria-label="Delete tag"
+                >
+                  <Trash2Icon className="size-4" />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" aria-label="Delete tag">
+                <p className="text-sm font-medium break-words">
+                  Delete &ldquo;{tagName}&rdquo;?
+                </p>
+                <p className="text-muted-foreground mt-1 text-sm">
+                  Tasks, notes and reminders that use this tag are kept. They
+                  only lose the tag.
+                </p>
+                <div className="mt-4 flex justify-end">
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    onClick={handleDeleteTag}
+                  >
+                    Delete
+                  </Button>
+                </div>
+              </PopoverContent>
+            </Popover>
           )}
         </header>
 

@@ -143,11 +143,11 @@ function TagLinks({ tags }: { tags: Tag[] }) {
           key={tag.id}
           to="/tag/$tagId"
           params={{ tagId: tag.id }}
-          className="text-muted-foreground bg-muted hover:bg-muted/80 inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors"
+          className="text-muted-foreground bg-muted hover:bg-muted/80 inline-flex max-w-full items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors"
         >
-          {tag.name}
+          <span className="min-w-0 break-words">{tag.name}</span>
           {tag.datePinned && !tag.dateArchived && (
-            <PinIcon className="size-3" aria-label="Pinned" />
+            <PinIcon className="size-3 shrink-0" aria-label="Pinned" />
           )}
         </Link>
       ))}

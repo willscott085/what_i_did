@@ -19,7 +19,15 @@ export const useCreateTag = () => {
 
       const prev = queryClient.getQueryData<Tag[]>(queryKey);
 
-      if (prev) {
+      if (prev?.some((t) => t.name === input.name)) {
+        // The server returns this tag, unarchived, instead of a new one.
+        queryClient.setQueryData<Tag[]>(
+          queryKey,
+          prev.map((t) =>
+            t.name === input.name ? { ...t, dateArchived: null } : t,
+          ),
+        );
+      } else if (prev) {
         const optimistic: Tag = {
           id: `tag_optimistic_${Date.now()}`,
           name: input.name,
@@ -53,6 +61,8 @@ export const useUpdateTag = () => {
 
   return useMutation({
     meta: { hasOwnErrorToast: true },
+    // One at a time, so that the last change is the one that is kept.
+    scope: { id: "update-tag" },
     mutationFn: (input: {
       id: string;
       name?: string;
