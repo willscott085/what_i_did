@@ -136,6 +136,7 @@ function Backlog() {
             size="sm"
             className="text-muted-foreground -ml-2.5 h-11 lg:ml-5.5 lg:h-8"
             onClick={() => setShowCompleted(!showCompleted)}
+            aria-expanded={showCompleted}
           >
             {showCompleted ? <ChevronDownIcon /> : <ChevronRightIcon />}
             {`${showCompleted ? "Hide" : "Show"} completed (${completedTasks.length})`}

@@ -82,7 +82,9 @@ test.describe("Backlog", () => {
     await page.getByRole("button", { name: /^Show completed/ }).click();
     await expect(checkbox).toBeChecked();
 
-    await page.getByRole("button", { name: /^Hide completed/ }).click();
+    await page
+      .getByRole("button", { name: /^Hide completed/, expanded: true })
+      .click();
     await expect(taskInput).toHaveCount(0);
 
     // Hidden again on the next visit, even if they were shown before.
@@ -92,7 +94,10 @@ test.describe("Backlog", () => {
     // The URL changes before the page does.
     await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
     await page.getByRole("link", { name: "Backlog" }).click();
-    const show = page.getByRole("button", { name: /^Show completed/ });
+    const show = page.getByRole("button", {
+      name: /^Show completed/,
+      expanded: false,
+    });
     await expect(show).toBeVisible();
     await expect(taskInput).toHaveCount(0);
 
