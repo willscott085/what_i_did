@@ -62,7 +62,7 @@ export const myFunction = createServerFn({ method: "GET" })
 - Schema defined in `src/db/schema.ts`
 - Drizzle client singleton in `src/db/index.ts`
 - Migrations managed via `drizzle-kit` (`pnpm db:generate`, `pnpm db:migrate`)
-- Owning tables (`items`, `tags`, `pushSubscriptions`, `notificationDeliveries`) have a `userId` column (multi-user ready, hardcoded '1' for now); `schedules`, `itemTags`, `itemMetadata` and `scheduleHistory` do not
+- Owning tables (`items`, `tags`, `pushSubscriptions`, `notificationDeliveries`, `agentCalls`) have a `userId` column (multi-user ready, hardcoded '1' for now); `schedules`, `itemTags`, `itemMetadata` and `scheduleHistory` do not
 - **Unified `items` table** — single table with `type` column (`task` | `note` | `event`). One `itemTags` junction table, one `itemMetadata` table. `schedules` table attaches to any item for reminder timing and recurrence.
 - **ID prefixes** — `tsk_` (task), `nte_` (note), `evt_` (event), `sch_` (schedule), `shx_` (schedule history)
 - **Per-type server functions** — `features/tasks/`, `features/notes/`, `features/events/` query the `items` table themselves, filtered by `type`. `features/items/` holds the query helpers they share; it exports no server functions

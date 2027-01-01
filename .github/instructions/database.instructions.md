@@ -7,7 +7,7 @@ applyTo: "src/db/**"
 ## Schema Conventions (`src/db/schema.ts`)
 
 - Use `pgTable` from `drizzle-orm/pg-core`
-- Owning tables (`items`, `tags`, `pushSubscriptions`, `notificationDeliveries`) have a `userId` text column; child tables are scoped through `items.userId`
+- Owning tables (`items`, `tags`, `pushSubscriptions`, `notificationDeliveries`, `agentCalls`) have a `userId` text column; child tables are scoped through `items.userId`
 - Use `text` for IDs — generate with a prefix pattern (e.g., `tsk_`, `nte_`, `evt_`, `tag_`, `sch_`)
 - Use `text` for dates — store as ISO 8601 strings
 - Sort order is a `text` fractional-indexing key (`fractional-indexing`)
@@ -38,6 +38,7 @@ export const db = drizzle(client, { schema });
 - Never edit a migration that has shipped; for hand-written SQL use `pnpm db:generate --custom`
 - `when` in `drizzle/meta/_journal.json` must increase with each entry, or drizzle skips the migration
 - `boot.mjs` applies migrations on production start
+- A new table that agents can change needs the `agent_journal` and `agent_journal_truncate` triggers and deferrable foreign keys, and so does a foreign key that is created again: see migration 0015 and the comment in `schema.ts`
 - Seed data in `src/db/seed.ts` — `pnpm db:seed` deletes all data first and refuses unless the database name ends in `_test` or `ALLOW_DB_SEED=1`
 
 ## Query Patterns

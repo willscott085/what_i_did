@@ -1279,7 +1279,7 @@ Reads return `today`, `timeZone` and ids. Lists return at most 50 entries, with 
 
 **1. A journal written by the database.** Triggers on `items`, `item_tags`, `item_metadata`, `tags`, `schedules` and `schedule_history` copy each changed row, but only while `NULLIF(current_setting('app.agent_call', true), '')` is not null: on a used connection the setting is `''`, not null. Deletes that cascade are caught too, and a tool cannot forget to record something. If the journal cannot be written, the change fails as well.
 
-- `agent_calls`: id, tool, actor (the service token's client ID, `user` or `owner`), date, size, and the call that undid it. `agent_changes`: order, call id, table, operation, row key, old and new values as `jsonb` (for an update, only the columns that changed)
+- `agent_calls`: id, tool, actor (the service token's client ID, `user` or `owner`), date, size, and for an undo the calls that it undid (`fetchUndoneBy()` turns that around, so that undoing an undo needs no extra bookkeeping). `agent_changes`: order, call id, table, operation, row key, old and new values as `jsonb` (for an update, only the columns that changed)
 - All write tools go through one wrapper, `agentWrite()`. In one transaction it takes an advisory lock (one agent write at a time), inserts the call, runs `set_config('app.agent_call', id, true)`, and passes that transaction to the tool. The setting ends with the transaction, so the owner's own writes on the same connection are never recorded (test this on one connection, before and after an agent write)
 - `notification_deliveries` is left out: it is a sending log, and restoring it could send old notifications
 
@@ -1287,17 +1287,17 @@ Reads return `today`, `timeZone` and ids. Lists return at most 50 entries, with 
 
 - **Net effect** — undo works out each row's state before the first and after the last selected change, then applies the difference in one transaction: all of it or none
 - **Order** — cascades are recorded parent first and can cross tables, so replaying them backwards breaks foreign keys. The migration makes the foreign keys `DEFERRABLE INITIALLY IMMEDIATE`, and only undo defers them. A prototype on PGlite with a parent, subtask, tag, reminder and history restored identical rows, also after undoing the undo
-- **Conflicts** — undo stops and lists the rows if a changed column no longer has the value the agent left, or if a row to be removed has gained a tag, subtask or reminder. `date_updated` and `sort_order` do not count, as they change by themselves. The owner can then choose "Undo anyway"
+- **Conflicts** — undo stops and lists the rows if a changed column no longer has the value the agent left, or if a row to be removed has gained a tag, subtask or reminder. `date_updated` and `sort_order` do not count, as they change by themselves, and a newer `sort_order` is kept unless the date goes back too. The owner can then choose "Undo anyway". Two more conflicts: something else changed the row between two of the selected calls, and a tag of a restored item has been deleted ("Undo anyway" restores the item without it). A tag link whose item is gone is a conflict too, and stays gone
 - **Undo can be undone** — it is itself a recorded call with the actor `owner`, so "Undo anyway" loses nothing either
-- **What cannot be restored** — if a tag's name was used again, or the item that a row belongs to is gone, undo says so and changes nothing, also with "Undo anyway"
+- **What cannot be restored** — if a tag's name was used again, or what a row other than a tag link belongs to is gone, undo says so and changes nothing, also with "Undo anyway"
 - **Sort keys** — they come back as they were. They are not unique, and lists break ties by id
-- **Roll-forward** — an overdue task that moved to today after an agent changed its date is reported as a conflict. After an undo it rolls forward again on the next visit
+- **Roll-forward** — an overdue task that moved to today after an agent changed its date is not a conflict: it is open, its date is later, and `date_updated` is what the agent left. After an undo it rolls forward again on the next visit
 - **Reminders do not fire late** — a restored reminder whose time has passed moves to its next time if it repeats, and is dismissed if it does not. The result lists these. Tasks that a reminder has already created stay, and are listed too (from `schedule_history`)
 
 **3. Limits that survive a restart**, counted from the two tables inside the same lock: 60 calls a minute, 1,000 a day, 50 deleted items, tags and reminders an hour (cascades included), and 500 MB of journal (the owner can free space with a confirmed "Delete history older than…" action on the activity page, which agents cannot reach). Above a limit the call is rolled back with a clear error, and the owner gets one push notification an hour at most, without any content. Undo does not count. Two more limits:
 
 - All calls, reads too: 120 a minute, in memory. The activity page shows each client's last read and its number of reads since the start, since a journal of changes does not show reading
-- No agent write may make a reminder active and repeating, by creating or updating it, while 50 already are, since each can create a task a day
+- No agent write may make a reminder active and repeating, by creating or updating it, while 50 already are, since each can create a task a day. Snoozed ones count, as they become active again
 
 **4. Backups as the last resort.** The journal is in the same database, so it does not help if that is lost. `scripts/db-backup.sh` exists, and has to run every day.
 
@@ -1346,9 +1346,9 @@ Each step is safe to deploy on its own, as long as the owner does the roll-out p
 
 **14.5: Journal and undo (no tool uses it yet)**
 
-- [ ] A custom migration: both tables, the trigger function and triggers, and the deferrable foreign keys
-- [ ] `src/features/agent-activity/`: `agentWrite()`, limits, clean-up, and `undoCalls(ids, { force })`. Undo locks the rows that it checks, and uses only columns that exist in both the journal and the table, so that it works after a later migration
-- [ ] Tests, run through `agentWrite()` with plain SQL: undo and undo of the undo give back identical tables after cascaded deletes, several calls on one row, and a tag deleted while in use; each kind of conflict; a past reminder; each limit, also after a restart; a journal failure stops the write; the owner's writes leave no journal rows
+- [x] A custom migration: both tables, the trigger function and triggers, and the deferrable foreign keys
+- [x] `src/features/agent-activity/`: `agentWrite()`, limits, clean-up, and `undoCalls(ids, { force })`. Undo locks the rows that it checks, and uses only columns that exist in both the journal and the table, so that it works after a later migration
+- [x] Tests, run through `agentWrite()` with plain SQL: undo and undo of the undo give back identical tables after cascaded deletes, several calls on one row, and a tag deleted while in use; each kind of conflict; a past reminder; each limit, also after a restart; a journal failure stops the write; the owner's writes leave no journal rows
 
 **14.6: Agent activity page**
 
