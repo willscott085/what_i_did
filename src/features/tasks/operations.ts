@@ -17,11 +17,14 @@ import {
   addTags,
   checkContentLength,
   completedOnDate,
+  contentColumn,
   insertItem,
   itemColumns,
   lastSortKey,
   reorderItems,
+  applyWindow,
   type Executor,
+  type ListWindow,
 } from "~/features/items/server";
 import { TagSummary } from "~/features/items/types";
 import { TEXT_MAX } from "~/utils/validation";
@@ -46,6 +49,21 @@ export function toTask(row: Record<string, unknown>): Task {
     tags: r.tags as TagSummary[],
   };
 }
+
+/** For reads that want less than the whole list. */
+type ListOptions = ListWindow & {
+  openOnly?: boolean;
+  /** Cut the content to this many characters. */
+  contentMax?: number;
+};
+
+const listColumns = ({ contentMax }: ListOptions) => ({
+  ...itemColumns,
+  content: contentColumn(contentMax),
+});
+
+const openFilter = ({ openOnly }: ListOptions) =>
+  openOnly ? isNull(items.dateCompleted) : undefined;
 
 export async function completeTask(
   executor: Executor,
@@ -327,15 +345,17 @@ export async function fetchTasksForDate(
     includeOverdue?: boolean;
   },
   timeZone: string,
+  options: ListOptions = {},
 ) {
-  const rows = await executor
-    .select(itemColumns)
+  const query = executor
+    .select(listColumns(options))
     .from(items)
     .where(
       and(
         eq(items.userId, DEFAULT_USER_ID),
         eq(items.type, "task"),
         isNull(items.parentItemId),
+        openFilter(options),
         or(
           and(
             isNull(items.dateCompleted),
@@ -361,13 +381,18 @@ export async function fetchTasksForDate(
       asc(items.sortOrder),
       asc(items.dateCompleted),
       asc(items.id),
-    );
+    )
+    .$dynamic();
+  const rows = await applyWindow(query, options);
   return rows.map(toTask);
 }
 
-export async function fetchBacklogTasks(executor: Executor) {
-  const rows = await executor
-    .select(itemColumns)
+export async function fetchBacklogTasks(
+  executor: Executor,
+  options: ListOptions = {},
+) {
+  const query = executor
+    .select(listColumns(options))
     .from(items)
     .where(
       and(
@@ -375,6 +400,7 @@ export async function fetchBacklogTasks(executor: Executor) {
         eq(items.type, "task"),
         isNull(items.parentItemId),
         isNull(items.date),
+        openFilter(options),
       ),
     )
     .orderBy(
@@ -383,21 +409,24 @@ export async function fetchBacklogTasks(executor: Executor) {
       asc(items.sortOrder),
       asc(items.dateCompleted),
       asc(items.id),
-    );
+    )
+    .$dynamic();
+  const rows = await applyWindow(query, options);
   return rows.map(toTask);
 }
 
 export async function fetchTasksByTag(
   executor: Executor,
   data: { tagId: string },
+  options: ListOptions = {},
 ) {
   const [tag] = await executor
     .select({ name: tags.name, description: tags.description })
     .from(tags)
     .where(and(eq(tags.id, data.tagId), eq(tags.userId, DEFAULT_USER_ID)));
 
-  const rows = await executor
-    .select(itemColumns)
+  const query = executor
+    .select(listColumns(options))
     .from(items)
     .innerJoin(itemTags, eq(itemTags.itemId, items.id))
     .where(
@@ -406,6 +435,7 @@ export async function fetchTasksByTag(
         eq(items.type, "task"),
         eq(itemTags.tagId, data.tagId),
         isNull(items.parentItemId),
+        openFilter(options),
       ),
     )
     .orderBy(
@@ -415,7 +445,9 @@ export async function fetchTasksByTag(
       asc(items.sortOrder),
       asc(items.dateCompleted),
       asc(items.id),
-    );
+    )
+    .$dynamic();
+  const rows = await applyWindow(query, options);
 
   return { tag: tag ?? null, tasks: rows.map(toTask) };
 }
