@@ -1320,10 +1320,10 @@ Each step is safe to deploy on its own, as long as the owner does the roll-out p
 
 **14.2: Shared operations (no change in behaviour)**
 
-- [ ] `operations.ts` in `tasks`, `notes`, `schedules` and `tags`, with the logic of every server function that has a tool. Handlers keep their validators, read the cookie, and call these
-- [ ] The helpers in `src/features/items/server.ts` that use `db` (`checkContentLength`, `reorderItems`) take the transaction as an argument
-- [ ] `rollForwardStaleTasks` stays in the handlers: a read by an agent must not move tasks
-- [ ] Tests: the existing server tests pass unchanged, no `operations.ts` imports `db`, and the client build holds no `drizzle-orm` or `postgres` code
+- [x] `operations.ts` in `tasks`, `notes`, `schedules` and `tags`, with the logic of every server function that has a tool. Handlers keep their validators, read the cookie, and call these
+- [x] The helpers in `src/features/items/server.ts` that use `db` (`checkContentLength`, `reorderItems`) take the transaction as an argument
+- [x] `rollForwardStaleTasks` stays in the handlers: a read by an agent must not move tasks
+- [x] Tests: the existing server tests pass unchanged, no `operations.ts` imports `db`, and the client build holds no `drizzle-orm` or `postgres` code
 
 **14.3: `/mcp` with the read tools**
 

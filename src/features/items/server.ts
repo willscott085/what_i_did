@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
-import { db } from "~/db";
+import type { db } from "~/db";
 import { items, itemTags } from "~/db/schema";
 import { TagSummary } from "~/features/items/types";
 import { instantInZone } from "~/utils/time-zone";
@@ -37,6 +37,17 @@ export const itemColumns = {
 // ─── Create ──────────────────────────────────────────────────────────
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+/** The database or an open transaction on it. */
+export type Executor = Pick<
+  Transaction,
+  | "select"
+  | "insert"
+  | "update"
+  | "delete"
+  | "execute"
+  | "query"
+  | "transaction"
+>;
 type ItemType = "task" | "note" | "event";
 
 const ID_PREFIX: Record<ItemType, string> = {
@@ -146,6 +157,7 @@ export async function insertItem(
 
 /** Number a user's items of one type in the given order. */
 export async function reorderItems(
+  executor: Executor,
   userId: string,
   type: ItemType,
   ids: string[],
@@ -157,7 +169,7 @@ export async function reorderItems(
     sql`, `,
   );
 
-  await db.execute(
+  await executor.execute(
     sql`UPDATE items SET sort_order = v.sort_order
         FROM (VALUES ${valuesList}) AS v(id, sort_order)
         WHERE items.id = v.id AND items.user_id = ${userId} AND items.type = ${type}`,
@@ -171,6 +183,7 @@ export async function reorderItems(
  * cloned from a long note, say) can still be saved as long as it does not grow.
  */
 export async function checkContentLength(
+  executor: Executor,
   id: string,
   userId: string,
   content: string | null | undefined,
@@ -178,7 +191,7 @@ export async function checkContentLength(
 ) {
   if (!content || content.length <= max) return;
 
-  const [stored] = await db
+  const [stored] = await executor
     .select({ content: items.content })
     .from(items)
     .where(and(eq(items.id, id), eq(items.userId, userId)));
@@ -209,7 +222,11 @@ export function completedOnDate(date: string, timeZone: string) {
 
 // ─── Roll forward stale tasks ────────────────────────────────────────
 
-export async function rollForwardStaleTasks(userId: string, todayStr: string) {
+export async function rollForwardStaleTasks(
+  executor: Executor,
+  userId: string,
+  todayStr: string,
+) {
   const isStale = and(
     eq(items.userId, userId),
     eq(items.type, "task"),
@@ -217,7 +234,7 @@ export async function rollForwardStaleTasks(userId: string, todayStr: string) {
     lt(items.date, todayStr),
   );
 
-  const staleTasks = await db
+  const staleTasks = await executor
     .select({ id: items.id })
     .from(items)
     .where(isStale)
@@ -225,7 +242,7 @@ export async function rollForwardStaleTasks(userId: string, todayStr: string) {
 
   if (staleTasks.length === 0) return;
 
-  const lastKey = await lastSortKey(db, userId, "task", todayStr);
+  const lastKey = await lastSortKey(executor, userId, "task", todayStr);
   const newKeys = generateNKeysBetween(lastKey, null, staleTasks.length);
 
   const valuesList = sql.join(
@@ -234,7 +251,7 @@ export async function rollForwardStaleTasks(userId: string, todayStr: string) {
   );
 
   // Re-check staleness here: a task may have been moved or completed since.
-  await db.execute(
+  await executor.execute(
     sql`UPDATE items SET date = ${todayStr}, sort_order = v.sort_order
         FROM (VALUES ${valuesList}) AS v(id, sort_order)
         WHERE items.id = v.id AND ${isStale}`,
