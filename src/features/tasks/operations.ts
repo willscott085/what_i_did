@@ -5,6 +5,7 @@ import {
   eq,
   isNotNull,
   isNull,
+  lte,
   notInArray,
   or,
   sql,
@@ -320,7 +321,11 @@ export async function fetchTaskWithRelations(
 
 export async function fetchTasksForDate(
   executor: Executor,
-  data: { date: string },
+  data: {
+    date: string;
+    /** Also open tasks from earlier days, last: for reads that do not move them. */
+    includeOverdue?: boolean;
+  },
   timeZone: string,
 ) {
   const rows = await executor
@@ -332,7 +337,12 @@ export async function fetchTasksForDate(
         eq(items.type, "task"),
         isNull(items.parentItemId),
         or(
-          and(isNull(items.dateCompleted), eq(items.date, data.date)),
+          and(
+            isNull(items.dateCompleted),
+            data.includeOverdue
+              ? lte(items.date, data.date)
+              : eq(items.date, data.date),
+          ),
           and(
             isNotNull(items.dateCompleted),
             completedOnDate(data.date, timeZone),
@@ -343,6 +353,11 @@ export async function fetchTasksForDate(
     .orderBy(
       desc(isNull(items.dateCompleted)),
       sql`CASE WHEN ${items.dateCompleted} IS NOT NULL THEN 1 ELSE 0 END`,
+      ...(data.includeOverdue
+        ? [
+            sql`CASE WHEN ${items.dateCompleted} IS NULL AND ${items.date} < ${data.date} THEN 1 ELSE 0 END`,
+          ]
+        : []),
       asc(items.sortOrder),
       asc(items.dateCompleted),
       asc(items.id),

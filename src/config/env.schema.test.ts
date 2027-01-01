@@ -147,3 +147,39 @@ it.each<[string, Record<string, string>]>([
   expect(boot.stderr).toContain("Invalid server environment variables");
   expect(boot.stderr).toContain(name);
 });
+
+const MCP_AUD = "c".repeat(64);
+
+it("reads the MCP variables", () => {
+  const env = parseServerEnv({
+    DATABASE_URL,
+    ...ACCESS,
+    CF_ACCESS_MCP_AUD: MCP_AUD,
+    CF_ACCESS_MCP_CLIENT_IDS: "a1.access, b2.access",
+    MCP_ALLOW_WRITES: "false",
+  });
+
+  expect(env.CF_ACCESS_MCP_CLIENT_IDS).toEqual(["a1.access", "b2.access"]);
+});
+
+it.each<[string, Record<string, string>]>([
+  ["CF_ACCESS_MCP_AUD", { CF_ACCESS_MCP_AUD: "abc" }],
+  ["CF_ACCESS_MCP_AUD", { CF_ACCESS_MCP_AUD: ACCESS.CF_ACCESS_AUD }],
+  ["CF_ACCESS_MCP_CLIENT_IDS", { CF_ACCESS_MCP_CLIENT_IDS: "a-secret" }],
+  ["CF_ACCESS_MCP_CLIENT_IDS", { CF_ACCESS_MCP_CLIENT_IDS: "a.access," }],
+  ["MCP_ALLOW_WRITES", { MCP_ALLOW_WRITES: "yes" }],
+])("refuses an invalid %s: %j", (name, vars) => {
+  expect(() => parseServerEnv({ DATABASE_URL, ...ACCESS, ...vars })).toThrow(
+    name,
+  );
+});
+
+it.each<[string, Record<string, string>]>([
+  ["CF_ACCESS_MCP_AUD", { CF_ACCESS_MCP_AUD: MCP_AUD }],
+  ["CF_ACCESS_MCP_CLIENT_IDS", { CF_ACCESS_MCP_CLIENT_IDS: "a.access" }],
+])("requires the other Access variables with %s", (_name, vars) => {
+  const parse = () =>
+    parseServerEnv({ DATABASE_URL, ALLOW_UNAUTHENTICATED: "true", ...vars });
+
+  for (const name of NAMES) expect(parse).toThrow(name);
+});

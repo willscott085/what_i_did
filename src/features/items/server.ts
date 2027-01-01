@@ -48,7 +48,7 @@ export type Executor = Pick<
   | "query"
   | "transaction"
 >;
-type ItemType = "task" | "note" | "event";
+export type ItemType = "task" | "note" | "event";
 
 const ID_PREFIX: Record<ItemType, string> = {
   task: "tsk",

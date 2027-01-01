@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { items, itemTags, itemMetadata } from "~/db/schema";
 import { DEFAULT_USER_ID } from "~/db/user";
+import { hasTags, searchItems } from "~/features/items/operations";
 import {
   checkContentLength,
   insertItem,
@@ -26,26 +27,22 @@ const noteColumns = {
   ),
 };
 
-/** One condition per tag: a note must have all of them. */
-function hasTags(tagIds: string[] = []) {
-  return tagIds.map(
-    (tagId) =>
-      sql`EXISTS (SELECT 1 FROM item_tags WHERE item_tags.item_id = "items"."id" AND item_tags.tag_id = ${tagId})`,
-  );
-}
-
 export async function fetchNotes(
   executor: Executor,
   data: {
     page: number;
     limit: number;
     tagIds?: string[];
+    date?: string;
+    /** Cut the content to this many characters. */
+    contentMax?: number;
   },
 ) {
   const offset = (data.page - 1) * data.limit;
   const matches = and(
     eq(items.userId, DEFAULT_USER_ID),
     eq(items.type, "note"),
+    data.date ? eq(items.date, data.date) : undefined,
     ...hasTags(data.tagIds),
   );
 
@@ -57,7 +54,12 @@ export async function fetchNotes(
   const total = Number(countResult?.count ?? 0);
 
   const noteList = await executor
-    .select(noteColumns)
+    .select({
+      ...noteColumns,
+      ...(data.contentMax !== undefined && {
+        content: sql<string>`LEFT(COALESCE(${items.content}, ''), ${data.contentMax})`,
+      }),
+    })
     .from(items)
     .where(matches)
     .orderBy(desc(items.dateUpdated), asc(items.id))
@@ -250,34 +252,7 @@ export async function searchNotes(
   executor: Executor,
   data: { query: string; tagIds?: string[] },
 ) {
-  const tsQuery = sql`plainto_tsquery('english', ${data.query})`;
-  const likePattern = `%${data.query}%`;
+  const rows = await searchItems(executor, { ...data, type: "note", limit: 50 });
 
-  return executor
-    .select({
-      ...noteColumns,
-      rank: sql<number>`GREATEST(
-        ts_rank(
-          to_tsvector('english', COALESCE("items"."content", '') || ' ' || COALESCE("items"."title", '') || ' ' || COALESCE("item_metadata"."keywords", '')),
-          ${tsQuery}
-        ),
-        CASE WHEN "items"."content" ILIKE ${likePattern} OR "items"."title" ILIKE ${likePattern} THEN 0.1 ELSE 0 END
-      )`.as("rank"),
-    })
-    .from(items)
-    .leftJoin(itemMetadata, eq(itemMetadata.itemId, items.id))
-    .where(
-      and(
-        eq(items.userId, DEFAULT_USER_ID),
-        eq(items.type, "note"),
-        sql`(
-          to_tsvector('english', COALESCE("items"."content", '') || ' ' || COALESCE("items"."title", '') || ' ' || COALESCE("item_metadata"."keywords", '')) @@ ${tsQuery}
-          OR "items"."content" ILIKE ${likePattern}
-          OR "items"."title" ILIKE ${likePattern}
-        )`,
-        ...hasTags(data.tagIds),
-      ),
-    )
-    .orderBy(sql`rank DESC`, asc(items.id))
-    .limit(50);
+  return rows.map((row) => ({ ...row, content: row.content ?? "" }));
 }
