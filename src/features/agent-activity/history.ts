@@ -9,6 +9,7 @@ import type { Executor } from "~/features/items/server";
 export const OWNER = "owner";
 export const DAY_MS = 24 * 60 * 60_000;
 const KEEP_MS = 30 * DAY_MS;
+export const HISTORY_BYTES = 500 * 1024 * 1024;
 /** For each change, on top of its values. */
 const ROW_BYTES = 150;
 

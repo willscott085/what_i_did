@@ -7,6 +7,7 @@ import type z from "zod";
 import { trackRequest } from "~/config/shutdown";
 import { redactDbError } from "~/db/errors";
 import { dateInZone } from "~/utils/time-zone";
+import { recordRead } from "./reads";
 
 const CALLS_PER_MINUTE = 120;
 /** Each call holds a database connection, and the app needs the rest. */
@@ -66,6 +67,7 @@ export function addTool<Input extends z.ZodObject>(
       }
       const today = dateInZone(new Date(), timeZone);
       const result = await run(input, today);
+      if (config.annotations.readOnlyHint) recordRead(actor);
       return text(JSON.stringify({ today, timeZone, ...result }));
     } catch (err) {
       if (err instanceof ToolError) return failure(err.message);

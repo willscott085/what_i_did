@@ -183,7 +183,7 @@ it("tells the owner of a limit once an hour", async () => {
   expect(sendPushNotification).toHaveBeenCalledWith("1", {
     title: "An agent reached a limit",
     body: "Its last change was not saved.",
-    url: "/",
+    url: "/agents",
     tag: "agent-limit",
   });
 

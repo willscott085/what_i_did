@@ -11,6 +11,7 @@ import {
   DAY_MS,
   deleteExpiredHistory,
   finishCall,
+  HISTORY_BYTES,
   lockHistory,
   OWNER,
   startCall,
@@ -22,7 +23,6 @@ const HOUR_MS = 60 * MINUTE_MS;
 const CALLS_PER_MINUTE = 60;
 const CALLS_PER_DAY = 1000;
 const DELETIONS_PER_HOUR = 50;
-const HISTORY_BYTES = 500 * 1024 * 1024;
 const REPEATING_REMINDERS = 50;
 
 class LimitError extends ToolError {}
@@ -172,7 +172,7 @@ function notifyOwner() {
     sendPushNotification(DEFAULT_USER_ID, {
       title: "An agent reached a limit",
       body: "Its last change was not saved.",
-      url: "/",
+      url: "/agents",
       tag: "agent-limit",
     }),
   ).catch((err) => console.error("[agents] Push failed:", redactDbError(err)));

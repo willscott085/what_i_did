@@ -82,7 +82,8 @@ function AppLayout() {
   // dialog before the effect committed would read stale defaults.
   const defaultStartDate = dateParam;
   const defaultTagIds = tagId ? [tagId] : undefined;
-  const backLabel = tagId ? "Back" : null;
+  const onAgentsPage = useMatches().some((m) => m.fullPath === "/agents");
+  const backLabel = tagId || onAgentsPage ? "Back" : null;
 
   function handleSelectDate(date: Date) {
     const dateStr = format(date, "yyyy-MM-dd");
@@ -261,6 +262,7 @@ function AppLayout() {
     if (currentPath.startsWith("/reminders")) return "Reminders";
     if (currentPath.startsWith("/tags")) return "Tags";
     if (currentPath.startsWith("/tag/")) return "Tag";
+    if (currentPath.startsWith("/agents")) return "Agent activity";
     return "whatIdid";
   }, [currentPath, parsedDate]);
 
@@ -362,7 +364,8 @@ function AppLayout() {
               </div>
 
               {/* Mobile: create + calendar buttons */}
-              {!currentPath.startsWith("/tags") &&
+              {!onAgentsPage &&
+                !currentPath.startsWith("/tags") &&
                 !currentPath.startsWith("/tag/") && (
                   <button
                     type="button"

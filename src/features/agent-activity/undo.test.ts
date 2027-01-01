@@ -50,6 +50,13 @@ async function write(statement: string) {
 }
 const own = (statement: string) => db.execute(sql.raw(statement));
 
+/** As the owner does: read the conflicts, then accept them. */
+async function force(ids: string[]) {
+  const seen = await undoCalls(ids);
+  if (seen.status !== "conflict") return seen;
+  return undoCalls(ids, { force: seen.token });
+}
+
 beforeEach(async () => {
   await resetDb();
   const item = {
@@ -162,16 +169,99 @@ describe("undo", () => {
           columns: ["title"],
         },
       ],
+      token: expect.any(String),
     });
     expect(await snapshot()).toEqual(edited);
 
-    const forced = await undoCalls([call], { force: true });
+    const forced = await force([call]);
     expect((await snapshot()).items.find((i) => i.id === "sub")).toMatchObject({
       title: "Sub",
       sortOrder: "a0",
     });
     if (forced.status === "undone") await undoCalls([forced.callId]);
     expect(await snapshot()).toEqual(edited);
+  });
+
+  it("does not override what changed after the conflicts were shown", async () => {
+    const call = await write("UPDATE items SET title = 'agent' WHERE id = 'sub'");
+    await own("UPDATE items SET title = 'owner' WHERE id = 'sub'");
+    const seen = await undoCalls([call]);
+    if (seen.status !== "conflict") throw new Error("Expected a conflict");
+
+    // The same row, column and reason, with a newer value.
+    await own("UPDATE items SET title = 'newer' WHERE id = 'sub'");
+    const edited = await snapshot();
+    const again = await undoCalls([call], { force: seen.token });
+    expect(again).toMatchObject({
+      status: "conflict",
+      problems: [{ label: "newer" }],
+    });
+    expect(await snapshot()).toEqual(edited);
+
+    if (again.status !== "conflict") return;
+    expect(
+      (await undoCalls([call], { force: again.token })).status,
+    ).toBe("undone");
+  });
+
+  it("does not override a row gained or edited since the list", async () => {
+    const call = await write(
+      `INSERT INTO items (id, type, title, user_id, date_created, date_updated)
+       VALUES ('new', 'task', 'New', '1', '${STAMP}', '${STAMP}')`,
+    );
+    await own("UPDATE items SET parent_item_id = 'new' WHERE id = 'clone'");
+    const seen = await undoCalls([call]);
+    if (seen.status !== "conflict") throw new Error("Expected a conflict");
+
+    await own("UPDATE items SET content = 'mine' WHERE id = 'clone'");
+    const edited = await snapshot();
+    expect(await undoCalls([call], { force: seen.token })).toMatchObject({
+      status: "conflict",
+    });
+    expect(await snapshot()).toEqual(edited);
+  });
+
+  it("names what would be lost", async () => {
+    const call = await write(
+      `INSERT INTO items (id, type, title, user_id, date_created, date_updated)
+       VALUES ('new', 'note', '', '1', '${STAMP}', '${STAMP}')`,
+    );
+    await own(`UPDATE items SET content = '${"x".repeat(500)}' WHERE id = 'new'`);
+    await own("INSERT INTO item_tags VALUES ('new', 'a')");
+    await own("INSERT INTO item_metadata (item_id) VALUES ('new')");
+    await own(`INSERT INTO schedules (id, item_id, reminder_time, date_created, date_updated)
+      VALUES ('mine', 'new', '${FUTURE}', '${STAMP}', '${STAMP}')`);
+
+    const result = await undoCalls([call]);
+    if (result.status !== "conflict") throw new Error("Expected a conflict");
+    const label = "x".repeat(100);
+    expect(result.problems).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ table: "items", label }),
+        expect.objectContaining({ table: "item_tags", label, tag: "A" }),
+        expect.objectContaining({ table: "schedules", label }),
+      ]),
+    );
+  });
+
+  it("names an item that is gone, and a reminder whose row is gone", async () => {
+    const link = await write("DELETE FROM item_tags WHERE item_id = 'sub'");
+    await write("UPDATE items SET title = 'Seen' WHERE id = 'sub'");
+    await own("DELETE FROM items WHERE id = 'sub'");
+    expect(await undoCalls([link])).toMatchObject({
+      problems: [{ reason: "item-deleted", label: "Seen", tag: "B" }],
+    });
+
+    // The owner's delete is not recorded, so only the history has the item.
+    await write(`INSERT INTO schedules (id, item_id, reminder_time, date_created, date_updated)
+      VALUES ('new', 'parent', '${FUTURE}', '${STAMP}', '${STAMP}')`);
+    const edit = await write(
+      "UPDATE schedules SET clone_on_fire = true WHERE id = 'new'",
+    );
+    await own("DELETE FROM schedules WHERE id = 'new'");
+    expect(await undoCalls([edit])).toMatchObject({
+      problems: [{ table: "schedules", reason: "deleted", label: "Parent" }],
+    });
   });
 
   it("sees an edit between two calls", async () => {
@@ -203,7 +293,7 @@ describe("undo", () => {
         { table: "item_tags", reason: "gained" },
       ],
     });
-    const forced = await undoCalls([call], { force: true });
+    const forced = await force([call]);
     expect((await snapshot()).items.map((i) => i.id)).toEqual([
       "parent",
       "sub",
@@ -231,11 +321,11 @@ describe("undo", () => {
     await own("DELETE FROM items WHERE id = 'parent'");
     const before = await snapshot();
 
-    expect(await undoCalls([tag], { force: true })).toMatchObject({
+    expect(await force([tag])).toMatchObject({
       status: "impossible",
       problems: [{ label: "A", reason: "name-taken" }],
     });
-    expect(await undoCalls([reminder], { force: true })).toMatchObject({
+    expect(await force([reminder])).toMatchObject({
       status: "impossible",
       problems: [{ table: "schedules", reason: "parent-deleted" }],
     });
@@ -250,7 +340,7 @@ describe("undo", () => {
       status: "conflict",
       problems: [{ reason: "tag-deleted", key: { tag_id: "a" } }],
     });
-    expect((await undoCalls([call], { force: true })).status).toBe("undone");
+    expect((await force([call])).status).toBe("undone");
     expect((await snapshot()).items).toHaveLength(3);
   });
 
@@ -276,7 +366,7 @@ describe("undo", () => {
       status: "conflict",
       problems: [{ reason: "item-deleted", key: { item_id: "sub" } }],
     });
-    expect((await undoCalls([call, link], { force: true })).status).toBe(
+    expect((await force([call, link])).status).toBe(
       "undone",
     );
     const after = await snapshot();
@@ -354,8 +444,8 @@ describe("undo", () => {
     expect(result).toMatchObject({
       status: "undone",
       reminders: [
-        { id: "sch", status: "dismissed" },
-        { id: "daily", status: "active" },
+        { id: "sch", status: "dismissed", label: "Parent" },
+        { id: "daily", status: "active", label: "Clone" },
       ],
     });
     const [daily, once] = (await snapshot()).schedules;
@@ -373,7 +463,7 @@ describe("undo", () => {
       status: "conflict",
       problems: [{ table: "items", key: { id: "sub" }, reason: "deleted" }],
     });
-    expect((await undoCalls([call], { force: true })).status).toBe("undone");
+    expect((await force([call])).status).toBe("undone");
     expect(await snapshot()).toEqual(before);
   });
 

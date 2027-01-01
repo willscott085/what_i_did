@@ -1352,7 +1352,7 @@ Each step is safe to deploy on its own, as long as the owner does the roll-out p
 
 **14.6: Agent activity page**
 
-- [ ] `src/routes/_app/agents.tsx`, linked from the foot of the Tags page so that phones reach it too, with a confirmation that shows what will change
+- [x] `src/routes/_app/agents.tsx`, linked from the foot of the Tags page so that phones reach it too, with a confirmation that shows what will change
 - [ ] Tests: server function tests, and an E2E test that undoes a call after a conflict
 
 **14.7: Write tools**
