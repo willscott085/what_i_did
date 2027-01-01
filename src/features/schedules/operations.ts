@@ -5,6 +5,9 @@ import {
   checkContentLength,
   insertItem,
   type Executor,
+  contentColumn,
+  applyWindow,
+  type ListWindow,
 } from "~/features/items/server";
 import { dateInZone, instantInZone } from "~/utils/time-zone";
 import { TEXT_MAX, NOTE_CONTENT_MAX } from "~/utils/validation";
@@ -43,12 +46,18 @@ function computeSnoozedUntil(
 
 const effectiveFireTime = sql`COALESCE(${schedules.snoozedUntil}, ${schedules.reminderTime})`;
 
-export async function fetchSchedules(executor: Executor) {
-  const results = await executor
+export async function fetchSchedules(
+  executor: Executor,
+  options: ListWindow & {
+    /** Cut the item's content to this many characters. */
+    contentMax?: number;
+  } = {},
+) {
+  const query = executor
     .select({
       schedule: schedules,
       itemTitle: items.title,
-      itemContent: items.content,
+      itemContent: contentColumn(options.contentMax),
       itemType: items.type,
     })
     .from(schedules)
@@ -59,7 +68,9 @@ export async function fetchSchedules(executor: Executor) {
         inArray(schedules.status, ["active", "snoozed"]),
       ),
     )
-    .orderBy(asc(effectiveFireTime), asc(schedules.id));
+    .orderBy(asc(effectiveFireTime), asc(schedules.id))
+    .$dynamic();
+  const results = await applyWindow(query, options);
 
   return results.map((r): ScheduleWithItem => ({
     ...toSchedule(r.schedule),

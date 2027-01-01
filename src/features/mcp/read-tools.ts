@@ -13,6 +13,7 @@ import {
   fetchBacklogTasks,
   fetchTasksByTag,
   fetchTasksForDate,
+  type ListOptions,
 } from "~/features/tasks/operations";
 import { TEXT_MAX, idString, isoDate } from "~/utils/validation";
 import {
@@ -58,11 +59,12 @@ export function addReadTools(context: ToolContext) {
     },
     ({ includeCompleted, page, ...list }, today) =>
       readOnly(async (tx) => {
-        const tasks = await listTasks(tx, list, today, context.timeZone);
-        const shown = includeCompleted
-          ? tasks
-          : tasks.filter((task) => !task.dateCompleted);
-        const { rows, nextPage } = pageOf(shown, page);
+        const found = await listTasks(tx, list, today, context.timeZone, {
+          ...windowOf(page),
+          openOnly: !includeCompleted,
+          contentMax: PREVIEW_FETCH,
+        });
+        const { rows, nextPage } = pageOf(found, page);
 
         return {
           tasks: rows.map((task) => ({
@@ -133,7 +135,11 @@ export function addReadTools(context: ToolContext) {
     },
     ({ page }) =>
       readOnly(async (tx) => {
-        const { rows, nextPage } = pageOf(await fetchSchedules(tx), page);
+        const found = await fetchSchedules(tx, {
+          ...windowOf(page),
+          contentMax: PREVIEW_FETCH,
+        });
+        const { rows, nextPage } = pageOf(found, page);
 
         return {
           reminders: rows.map((schedule) => ({
@@ -162,11 +168,11 @@ export function addReadTools(context: ToolContext) {
     },
     ({ includeArchived, page }) =>
       readOnly(async (tx) => {
-        const tags = await fetchTags(tx);
-        const shown = includeArchived
-          ? tags
-          : tags.filter((tag) => !tag.dateArchived);
-        const { rows, nextPage } = pageOf(shown, page);
+        const found = await fetchTags(tx, {
+          ...windowOf(page),
+          activeOnly: !includeArchived,
+        });
+        const { rows, nextPage } = pageOf(found, page);
 
         return {
           tags: rows.map(toTag),
@@ -269,7 +275,7 @@ export function addReadTools(context: ToolContext) {
   );
 }
 
-/** The tasks of a list, completed ones too. Today has the overdue ones, last. */
+/** The tasks of a list, in its order. Today has the overdue ones, last. */
 export async function listTasks(
   tx: Executor,
   {
@@ -279,6 +285,7 @@ export async function listTasks(
   }: { view: "day" | "backlog" | "tag"; date?: string; tagId?: string },
   today: string,
   timeZone: string,
+  options: ListOptions = {},
 ) {
   if (date && view !== "day") {
     throw new ToolError("`date` is only for the view `day`");
@@ -287,10 +294,10 @@ export async function listTasks(
     throw new ToolError("`tagId` is only for the view `tag`");
   }
 
-  if (view === "backlog") return fetchBacklogTasks(tx);
+  if (view === "backlog") return fetchBacklogTasks(tx, options);
   if (view === "tag") {
     if (!tagId) throw new ToolError("The view `tag` needs a `tagId`");
-    const { tag, tasks } = await fetchTasksByTag(tx, { tagId });
+    const { tag, tasks } = await fetchTasksByTag(tx, { tagId }, options);
     if (!tag) throw new ToolError("No tag has this `tagId`");
     return tasks;
   }
@@ -299,6 +306,7 @@ export async function listTasks(
     tx,
     { date: day, includeOverdue: day === today },
     timeZone,
+    options,
   );
 }
 
@@ -314,10 +322,15 @@ function readOnly<T>(run: (tx: Executor) => Promise<T>): Promise<T> {
   );
 }
 
-function pageOf<T>(all: T[], page: number) {
-  const end = page * PAGE_SIZE;
+/** The rows of a page, and one more, which shows that there is a next one. */
+function windowOf(page: number) {
+  return { limit: PAGE_SIZE + 1, offset: (page - 1) * PAGE_SIZE };
+}
+
+/** `found` is what `windowOf` reads. */
+function pageOf<T>(found: T[], page: number) {
   return {
-    rows: all.slice(end - PAGE_SIZE, end),
-    nextPage: all.length > end ? page + 1 : null,
+    rows: found.slice(0, PAGE_SIZE),
+    nextPage: found.length > PAGE_SIZE ? page + 1 : null,
   };
 }

@@ -8,6 +8,7 @@ import {
   notInArray,
   sql,
 } from "drizzle-orm";
+import type { PgSelect } from "drizzle-orm/pg-core";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import type { db } from "~/db";
 import { items, itemTags } from "~/db/schema";
@@ -42,6 +43,25 @@ export const itemColumns = {
     "tags",
   ),
 };
+
+/** Which part of a list to read. Without these, all of it. */
+export type ListWindow = { limit?: number; offset?: number };
+
+export function applyWindow<Query extends PgSelect>(
+  query: Query,
+  { limit, offset }: ListWindow,
+) {
+  if (limit !== undefined) query.limit(limit);
+  if (offset) query.offset(offset);
+  return query;
+}
+
+/** The content, cut to `max` characters if it is given. */
+export function contentColumn(max?: number) {
+  return max === undefined
+    ? items.content
+    : sql<string | null>`LEFT(${items.content}, ${max})`.as("content");
+}
 
 // ─── Create ──────────────────────────────────────────────────────────
 
