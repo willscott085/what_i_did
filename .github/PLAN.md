@@ -25,6 +25,7 @@ Keep it short and focused on the delta introduced by the phase — don't re-desc
 | 11: Mobile              | Built; only checks on a real iPhone are open |
 | 12: Multi-user and auth | Future                                       |
 | 13: Loose features      | Open list; add ideas here at any time        |
+| 14: Agent access (MCP)  | Planned                                      |
 
 **Outside the phases:** an architecture review with fixes (PR #26), then dependency upgrades including Vite 8, zod 4 and Vitest 5 (PRs #27 to #31). `src/config/env.client.ts` is now `env.public.ts`.
 
@@ -1216,6 +1217,243 @@ The app has a small dataset, the schema is young, and we're about to add a third
 - **"Show completed" is not saved** — completed tasks are hidden again on every visit
 - **Pins are desktop only** — the phone tab bar has no room, but a tag can be pinned from a phone
 - **Pinning and archiving do not count as edits** — the tag keeps its place in the Tags list
+
+---
+
+## Phase 14: Agent Access (MCP) (planned)
+
+> Let AI agents read and write the app's data where it is hosted, through an MCP server at `/mcp` inside the app. Agents can do what the owner can do in the UI, and the owner can undo it. No agent is built here: any MCP client connects to it, first Claude Code, then claude.ai, then unattended agents (ones that run by themselves, such as on a schedule, with nobody there to approve each step).
+
+**Non-goals:** live updates in an open tab (the app already refreshes on focus), MCP resources and prompts, an agent that runs inside the app, a version history of the owner's own edits, multi-user support (Phase 12).
+
+**Left out of the tools on purpose:**
+
+- `subscribePush` and `unsubscribePush` — they belong to a browser, not to the data. An agent could send the reminder texts to another device, or silence the owner's
+- `processNoteWithAI` — it sends note text to xAI, and agents can write titles themselves
+- `fillScheduleTimeZones` — clean-up that the browser does
+- The journal, undo and limits below — an agent must not control its own safety net
+
+### How it works
+
+- **SDK** — `@modelcontextprotocol/server` (v2 of the official TypeScript SDK, at least 2.3.0, which fixes a memory exhaustion and a leak between clients; it needs zod 4, which the app has). `createMcpHandler(factory).fetch(request)` takes a web `Request`, so it fits `src/server.ts` without an adapter. The factory makes a new server for every request. It keeps no sessions, and serves the 2026-07-28 protocol and older clients. v1 (`@modelcontextprotocol/sdk`) brings in Express and Hono and is not needed
+- **Routing** — in `respond()` in `src/server.ts`, after `isRefusedCrossOrigin`: if MCP is on and `pathname === "/mcp"` exactly, check the token against the MCP audience and the list of allowed clients, and answer from the MCP handler. This branch never reaches `handler.fetch`. Every other path, including `/mcp/`, `/mcp/x` and `/%6Dcp`, needs the main audience as today
+- **Off by default** — MCP is on only when `CF_ACCESS_MCP_AUD` is set, or in the dev server (`import.meta.env.DEV`) while Access is off. A production server without Access never serves it. The handler is loaded with `await import()` only when MCP is on, so a fault in it cannot stop the app from starting
+- **Read-only by default** — without `MCP_ALLOW_WRITES=true` the write tools are not registered
+- **Time zone** — agents send no `tz` cookie, so "today" and "09:00" use the server's zone, `Intl.DateTimeFormat().resolvedOptions().timeZone`. The Docker image sets none, so that is **UTC** until the owner sets `TZ` (such as `TZ=Europe/London`) on the container. An unknown name gives `undefined`: use UTC and log a warning. The log shows the zone when MCP loads
+- **`TZ` does not change the rest of the app** — stored times are UTC, reminders repeat in the zone stored on each, and without a cookie the server uses `"UTC"` by name. All 385 unit tests pass with `TZ` set to UTC, New York and Auckland. Only dates in server-rendered HTML follow it, until the browser takes over
+- **Shared logic** — plain functions go in `src/features/*/operations.ts`, next to `server.ts`. They take the database transaction and the time zone as arguments, and never import `db`. They cannot be exports of `server.ts`: components import that file, and only the server function handlers are removed from the browser bundle, so `~/db` would come with them
+
+### Tools
+
+Reads return `today`, `timeZone` and ids. Lists return at most 50 entries, with the first 300 characters of the content. Writes return the changed item and the id of the call, for the activity page.
+
+| Tool               | Input                                                                                                             | Notes                                                                                                  |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `list_tasks`       | `view` (`day`, `backlog`, `tag`), `date?` (default today), `tagId?`, `includeCompleted?` (default false), `page?` | Today includes overdue tasks, as in the app                                                            |
+| `list_notes`       | `date?`, `tagId?`, `page?`                                                                                        | Newest edit first                                                                                      |
+| `list_reminders`   | `page?`                                                                                                           | Active and snoozed, next first                                                                         |
+| `list_tags`        | `includeArchived?`                                                                                                |                                                                                                        |
+| `search_items`     | `query`, `type?` (`task`, `note`, `event`), `page?`                                                               | Title, content and note keywords                                                                       |
+| `get_item`         | `id`, `offset?`                                                                                                   | Any type, with tags, subtasks, reminders and `dateUpdated`. Up to 50,000 characters, then `nextOffset` |
+| `create_task`      | `title`, `content?`, `date?` (none means Backlog), `tagIds?`, `parentTaskId?`                                     | The parent must be a top-level task                                                                    |
+| `create_note`      | `content`, `title?`, `date?`, `tagIds?`                                                                           |                                                                                                        |
+| `update_item`      | `id`, `title?`, `content?`, `baseUpdated?`, `appendContent?`, `date?`, `completed?`, `tagIds?`                    | Null clears `content` (not for notes) or `date`. `tagIds` replaces the list                            |
+| `delete_item`      | `id`                                                                                                              | A task with its subtasks, or a note, as in the UI                                                      |
+| `reorder_items`    | `view` (`day`, `backlog`, `tag`, `notes`), `date?`, `tagId?`, `ids`                                               | Needs every open id of that list, since all its keys are written again                                 |
+| `create_reminder`  | `itemId?` or `title?`, `content?`, `tagIds?`; `remindAt`, `repeat?`, `createTask?`                                | On an existing item, or stand-alone                                                                    |
+| `update_reminder`  | `id`, `remindAt?`, `repeat?` (null means once), `createTask?`                                                     | Keeps the zone stored on the reminder                                                                  |
+| `snooze_reminder`  | `id`, `duration` (`5m`, `15m`, `1h`, `tomorrow9am`)                                                               |                                                                                                        |
+| `dismiss_reminder` | `id`                                                                                                              | A repeating one moves to its next time                                                                 |
+| `delete_reminder`  | `id`                                                                                                              |                                                                                                        |
+| `create_tag`       | `name`, `description?`, `color?`                                                                                  | The name of an archived tag restores it, as in the UI                                                  |
+| `update_tag`       | `id`, `name?`, `description?`, `color?`, `pinned?`, `archived?`                                                   |                                                                                                        |
+| `delete_tag`       | `id`                                                                                                              | Items stay                                                                                             |
+
+- The app's own limits apply (notes 500,000 characters, other text 1,000). `tagIds` holds at most 20 ids, and unknown ids get a clear error
+- `content` needs `baseUpdated`, the `dateUpdated` that the agent last read, and is refused if the item has changed since. This stops an agent from writing over an edit that it has not seen
+- `completed: true` on a completed task keeps its first time. A new `date` for a completed task follows the rule in `useMoveTaskToDate` (noon on that day, or open again if it is in the future). Subtasks get no `date`
+- `remindAt` is a time in the server's zone such as `2027-03-01T09:00`, or one with an offset. It must be in the future, as the scheduler fires a past one at once. `repeat` is an RRULE checked by `rruleString`
+- Input schemas are strict, flat objects, with cross-field rules checked in the tool, because some clients refuse a top-level `anyOf`
+
+### Safety net
+
+**1. A journal written by the database.** Triggers on `items`, `item_tags`, `item_metadata`, `tags`, `schedules` and `schedule_history` copy each changed row, but only while `NULLIF(current_setting('app.agent_call', true), '')` is not null: on a used connection the setting is `''`, not null. Deletes that cascade are caught too, and a tool cannot forget to record something. If the journal cannot be written, the change fails as well.
+
+- `agent_calls`: id, tool, actor (the service token's client ID, `user` or `owner`), date, size, and the call that undid it. `agent_changes`: order, call id, table, operation, row key, old and new values as `jsonb` (for an update, only the columns that changed)
+- All write tools go through one wrapper, `agentWrite()`. In one transaction it takes an advisory lock (one agent write at a time), inserts the call, runs `set_config('app.agent_call', id, true)`, and passes that transaction to the tool. The setting ends with the transaction, so the owner's own writes on the same connection are never recorded (test this on one connection, before and after an agent write)
+- `notification_deliveries` is left out: it is a sending log, and restoring it could send old notifications
+
+**2. An "Agent activity" page, for the owner only.** It lists calls with their changes, and offers "Undo" for one call and "Undo everything since here". Both use ordinary server functions, which need the main audience, so no agent token reaches them.
+
+- **Net effect** — undo works out each row's state before the first and after the last selected change, then applies the difference in one transaction: all of it or none
+- **Order** — cascades are recorded parent first and can cross tables, so replaying them backwards breaks foreign keys. The migration makes the foreign keys `DEFERRABLE INITIALLY IMMEDIATE`, and only undo defers them. A prototype on PGlite with a parent, subtask, tag, reminder and history restored identical rows, also after undoing the undo
+- **Conflicts** — undo stops and lists the rows if a changed column no longer has the value the agent left, or if a row to be removed has gained a tag, subtask or reminder. `date_updated` and `sort_order` do not count, as they change by themselves. The owner can then choose "Undo anyway"
+- **Undo can be undone** — it is itself a recorded call with the actor `owner`, so "Undo anyway" loses nothing either
+- **What cannot be restored** — if a tag's name was used again, or the item that a row belongs to is gone, undo says so and changes nothing, also with "Undo anyway"
+- **Sort keys** — they come back as they were. They are not unique, and lists break ties by id
+- **Roll-forward** — an overdue task that moved to today after an agent changed its date is reported as a conflict. After an undo it rolls forward again on the next visit
+- **Reminders do not fire late** — a restored reminder whose time has passed moves to its next time if it repeats, and is dismissed if it does not. The result lists these. Tasks that a reminder has already created stay, and are listed too (from `schedule_history`)
+
+**3. Limits that survive a restart**, counted from the two tables inside the same lock: 60 calls a minute, 1,000 a day, 50 deleted items, tags and reminders an hour (cascades included), and 500 MB of journal (the owner can free space with a confirmed "Delete history older than…" action on the activity page, which agents cannot reach). Above a limit the call is rolled back with a clear error, and the owner gets one push notification an hour at most, without any content. Undo does not count. Two more limits:
+
+- All calls, reads too: 120 a minute, in memory. The activity page shows each client's last read and its number of reads since the start, since a journal of changes does not show reading
+- No agent write may make a reminder active and repeating, by creating or updating it, while 50 already are, since each can create a task a day
+
+**4. Backups as the last resort.** The journal is in the same database, so it does not help if that is lost. `scripts/db-backup.sh` exists, and has to run every day.
+
+- Calls older than 30 days are removed when the app starts and at each agent write. Until then, the journal also keeps text that an agent deleted
+
+### Steps
+
+Each step is safe to deploy on its own, as long as the owner does the roll-out part of 14.1 before merging it. Merging to `main` deploys, so nothing is reachable until the owner sets the variables, and no write tool exists before the journal is in place.
+
+**14.1: Close today's app (worth doing even without agents)**
+
+- [ ] `src/config/env.schema.mjs`: in production, refuse to start without `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD` and the new `CF_ACCESS_EMAIL`, unless `ALLOW_UNAUTHENTICATED=true`. That flag only permits all `CF_ACCESS_*` variables to be unset, and warns at each start: if any is set, all are required and enforced. In the README, pair it with `HOST=127.0.0.1` for a local `pnpm start`. Today a missing variable opens the whole app with only a warning. `src/config/access.ts` applies the same rule to any built server (`import.meta.env.PROD`), so that a wrong `NODE_ENV` cannot skip it
+- [ ] `src/config/access.ts`: require the token's `email` to equal `CF_ACCESS_EMAIL`, ignoring case. A mistake in the Access policy then lets nobody else in. Service tokens have no `email`, so they are refused too
+- [ ] **Roll-out, before the merge:** the owner checks that the live container has both existing variables, reads the exact address at `https://<host>/cdn-cgi/access/get-identity`, and sets `CF_ACCESS_EMAIL`. The current version ignores it, so this is safe at any time. If it is missing, the new container does not start; if it is wrong, every page answers 403. Both are closed, not open, and correcting the variable fixes them
+- [ ] `vite.config.ts`: remove `host: true`, which opens the dev server, without sign-in, to the whole local network. Use `pnpm dev --host` to test on a phone. The dev container forwards port 55001 from its own localhost, and the E2E tests use `localhost`: check both
+- [ ] `src/components/Markdown.tsx`: show an image as a link. `src/config/security-headers.ts`: add `img-src 'self' data:`. Otherwise a note written by a tricked agent, or pasted from a web page, could send data to another site as soon as it is opened
+- [ ] Supply chain: `minimumReleaseAge` of 7 days in a new `pnpm-workspace.yaml`, and a 7-day `cooldown` in `.github/dependabot.yml`. Dependabot's security updates do not wait; exclude such a version from the pnpm rule by hand
+- [ ] README: replace the advice to run without the variables on a private network, and add the "Closed origin" checks below
+- [ ] Tests: each missing variable in production, `ALLOW_UNAUTHENTICATED`, a built server with `NODE_ENV=development`, a wrong, missing and differently cased email, and a service token. Existing tests that parse a production environment need the new variables
+
+**14.2: Shared operations (no change in behaviour)**
+
+- [ ] `operations.ts` in `tasks`, `notes`, `schedules` and `tags`, with the logic of every server function that has a tool. Handlers keep their validators, read the cookie, and call these
+- [ ] The helpers in `src/features/items/server.ts` that use `db` (`checkContentLength`, `reorderItems`) take the transaction as an argument
+- [ ] `rollForwardStaleTasks` stays in the handlers: a read by an agent must not move tasks
+- [ ] Tests: the existing server tests pass unchanged, no `operations.ts` imports `db`, and the client build holds no `drizzle-orm` or `postgres` code
+
+**14.3: `/mcp` with the read tools**
+
+- [ ] `src/config/env.schema.mjs`: `CF_ACCESS_MCP_AUD` (64 hex characters, different from `CF_ACCESS_AUD`, needs the other `CF_ACCESS_*` variables), `CF_ACCESS_MCP_CLIENT_IDS` (client IDs of service tokens, separated by commas; none by default) and `MCP_ALLOW_WRITES` (`true` or `false`)
+- [ ] `src/config/access.ts`: `checkAccess(request, "app" | "mcp")` picks the one accepted audience. `"app"` needs the owner's email. `"mcp"` needs either a `common_name` from the list or the owner's email, and refuses a token with both or neither
+- [ ] `src/server.ts`: the branch described above, with `cache-control: no-store`
+- [ ] `src/features/mcp/handler.ts` (SDK set-up, zone, server instructions), `src/features/mcp/read-tools.ts`, `src/features/items/operations.ts` (`getItem`, and `searchItems` taken from `searchNotes`, which then calls it)
+- [ ] One wrapper around every tool: runs it in `trackRequest` (older clients get a stream, so the response returns before the tool is done), logs the tool, id and actor, and turns unexpected errors into a generic message after logging `redactDbError(err)`
+- [ ] `maxRequestBodySize` 4 MB, `maxToolInputElements` 2,000 on each `McpServer` (the memory fix does nothing without it; `reorder_items` takes at most 1,000 ids), `maxSubscriptions: 0`, so that no open stream delays a shutdown, and the limit of 120 calls a minute
+- [ ] README: the variables, `TZ`, and an "Agent access" section. Add them to the tables at the end of this file
+- [ ] Tests, `access.test.ts` and `env.schema.test.ts`: each audience is refused on the other side, a service token is refused for `"app"`, `"mcp"` refuses another email, a client ID that is not listed, and a token with both claims or neither, and each invalid set of variables is refused
+- [ ] Tests, `src/server.test.ts`: `/mcp`, `/mcp?x=1` and `/x/../mcp` ask for the MCP audience; `/mcp/`, `/mcp/x`, `/MCP`, `/%6Dcp`, `//mcp`, `/mcp/../_serverFn/abc`, `/mcp%2F..%2F_serverFn/abc` and `/_serverFn/abc?path=/mcp` ask for the main one; a cross-site POST to `/mcp` is refused
+- [ ] Tests, MCP is off, so `/mcp` asks for the main audience and never reaches the MCP handler: without `CF_ACCESS_MCP_AUD`, both with `DEV` stubbed false and Access off, and with `DEV` true and Access on
+- [ ] Tests, `src/features/mcp/mcp.test.ts` with the PGlite harness: real JSON-RPC requests through `src/server.ts` in both protocol versions, GET answers 405, each tool's result, reads change no rows, an unknown `TZ`, and errors and logs hold no user content
+
+**14.4: Go live, read-only (owner, no code)**
+
+- [ ] Pass every "Closed origin" check first
+- [ ] Do "Cloudflare set-up" parts 1 to 4, then the checks in "How to test"
+
+**14.5: Journal and undo (no tool uses it yet)**
+
+- [ ] A custom migration: both tables, the trigger function and triggers, and the deferrable foreign keys
+- [ ] `src/features/agent-activity/`: `agentWrite()`, limits, clean-up, and `undoCalls(ids, { force })`. Undo locks the rows that it checks, and uses only columns that exist in both the journal and the table, so that it works after a later migration
+- [ ] Tests, run through `agentWrite()` with plain SQL: undo and undo of the undo give back identical tables after cascaded deletes, several calls on one row, and a tag deleted while in use; each kind of conflict; a past reminder; each limit, also after a restart; a journal failure stops the write; the owner's writes leave no journal rows
+
+**14.6: Agent activity page**
+
+- [ ] `src/routes/_app/agents.tsx`, linked from the foot of the Tags page so that phones reach it too, with a confirmation that shows what will change
+- [ ] Tests: server function tests, and an E2E test that undoes a call after a conflict
+
+**14.7: Write tools**
+
+- [ ] `src/features/mcp/write-tools.ts`, one PR for items and one for reminders and tags
+- [ ] A test that loops over all registered tools: each one without `readOnlyHint` must have a case, and undoing that case must give back identical tables. So a new tool cannot skip the journal
+- [ ] Tests: rows equal to those the UI creates, a stale `baseUpdated`, two appends at once keep both, daylight saving for `remindAt`, strict inputs, no write tool without `MCP_ALLOW_WRITES`, and no call to the AI provider
+
+**14.8: Allow writes (owner, no code)**
+
+- [ ] Run `scripts/db-backup.sh` every day with cron or the host's scheduler, as the README explains for a container. Keep 30 days and a copy off the host, encrypted first (such as with `age`), and restore one into an empty database as a test
+- [ ] Then set `MCP_ALLOW_WRITES=true` and do the write checks in "How to test"
+
+**14.9: Sign-in for interactive clients (Managed OAuth; owner, no code expected)**
+
+- [ ] Do "Cloudflare set-up" part 5
+- [ ] Check discovery before any client: `curl -i -X POST https://<host>/mcp` must answer 401, and the `resource_metadata` URL in its `WWW-Authenticate` header must return JSON, not a sign-in page. Others report the path `/.well-known/cloudflare-access-protected-resource/mcp`. If this fails, use a separate host name (see "Open questions")
+- [ ] Write down whether Cloudflare asks for consent before it gives a new client access. If it does not, a link from someone else could connect their client during an open session, so the exact redirect addresses are the only protection
+- [ ] Try Claude Code without the service token (`claude mcp add --callback-port 8765 ...`), then the claude.ai connector, and write down here what worked
+
+### Cloudflare set-up (owner)
+
+This repository is public: keep the real host name, AUD tags, email address and tokens out of it.
+
+1. In Zero Trust, create a second self-hosted Access application for the same host with the path `mcp`. The more specific path wins over the main application
+2. Create one service token for each agent, with an expiry date, so that each can be switched off and is named in the journal. Keep the secrets in a password manager. Set the application's session to 15 minutes. Add a policy to the new application with the action **Service Auth** that includes only these tokens, not "Any Access Service Token". In Access settings, turn on strict service token authentication: requests with these headers then ignore cookies and Allow policies. It covers the whole Zero Trust account, so check any other service tokens first, and that normal sign-in to the app still works
+3. In the main application, check that no policy has the action Service Auth or Bypass, or includes a service token or "Everyone"
+4. Set `CF_ACCESS_MCP_AUD` (the new application's AUD tag), `CF_ACCESS_MCP_CLIENT_IDS`, and `TZ` for local time, on the container, and recreate it. It does not start if the tag is not valid: the log says why
+5. Later, for 14.9: add an Allow policy for the owner's email address to the new application and turn on Managed OAuth in its advanced settings. Require the one identity provider that the owner uses, with multi-factor sign-in
+   - Allow only exact redirect addresses: `https://claude.ai/api/mcp/auth_callback`, `https://claude.com/api/mcp/auth_callback` and, for Claude Code, `http://localhost:8765/callback`. Sources differ on whether Cloudflare accepts a plain `http` address. If not, use the service token in Claude Code
+   - Keep "Allow localhost clients", "Allow loopback clients" and device authorization off. Access token 5 minutes, grant session 24 hours
+   - Keep Managed OAuth off on the main application
+
+**To turn it off:** unset `CF_ACCESS_MCP_AUD` and recreate the container. This is the certain switch, as the app then refuses every MCP token. From a phone, in Cloudflare and in this order: disable the service tokens, remove the MCP application's Allow policy, then use "Revoke existing tokens" on it. Unset only `MCP_ALLOW_WRITES` to go back to reading.
+
+### Closed origin (owner, now and again before 14.4)
+
+Cloudflare protects nothing that can be reached without it. Check from a device outside the home network, signed out:
+
+- [ ] On the host, `docker ps` shows no `0.0.0.0:` or `[::]:` port for the app or for Postgres. Other containers reach them over a Docker network
+- [ ] Cloudflare Tunnel connects the app, so that no port is open at all. A proxied DNS record with a firewall that only admits Cloudflare's addresses is second best, as other Cloudflare customers share those addresses
+- [ ] `/`, `/healthz`, `/version.json`, `/sw.js`, `/_serverFn/x` and `/mcp` are all refused or sent to sign-in by Cloudflare, and the host's own IP address does not answer
+- [ ] The only Bypass is a separate Access application for the exact icon paths `apple-touch-icon.png`, `android-chrome-192x192.png` and `android-chrome-512x512.png`, which hold no data and are needed to install the app
+- [ ] No other host name, tunnel route or proxy rule points to the container
+- [ ] If the tunnel has "Protect with Access" on, it lists the AUD tags of both applications, or `/mcp` stops working
+
+### Security
+
+- **Two audiences, one exact path** — Cloudflare and the app may read an odd path differently. The app accepts an MCP token only for the exact path `/mcp`, which only reaches the tools, so a disagreement ends in a 403 and not in access to the whole app
+- **A wrong Access policy lets nobody in** — the app checks who the token is for, not only that Cloudflare signed it: the owner's email, or a listed client ID on `/mcp`. Check both claims against real tokens in 14.4
+- **Prompt injection** — stored text can hold instructions, such as in a note pasted from a web page. Tool results return it as data fields, and the server instructions say that it is not a command. This lowers the risk but does not remove it: an agent that also has web or email tools can still be tricked into sending notes elsewhere. Keep approval of write tools on in interactive clients, and run unattended agents as below
+- **Tool hints** — `readOnlyHint` and `destructiveHint` help clients ask for approval, but clients may ignore them, so nothing relies on them
+- **No agent write sends text to xAI** — only the browser calls `processNoteWithAI`. A note without a title is sent when the owner later saves it in the app, as today. What an agent reads goes to that agent's own AI provider
+- **Unattended agents get these tools and no others** — no shell, files, web or other servers, so a tricked agent has nowhere to send data. In Claude Code, with the headers in the file as `${CF_ACCESS_CLIENT_ID}` and `${CF_ACCESS_CLIENT_SECRET}`, and only the tools that the job needs:
+
+  ```sh
+  claude -p "<task>" --tools "" --strict-mcp-config --mcp-config whatidid-mcp.json \
+    --permission-mode dontAsk --allowedTools "mcp__whatidid__list_tasks,mcp__whatidid__create_task"
+  ```
+
+  The flags exist in Claude Code 2.1.218. Check once that this run can use nothing else, and that the variables are filled in
+
+**Residual risk**, which this plan does not remove:
+
+- A stolen service token reads everything until it is disabled or expires. Undo brings back changes, not secrets
+- Prompt injection can still mislead an agent, also a later one that reads what the first one wrote
+- Cloudflare, the identity provider and each agent's AI provider are trusted with the data
+- Whoever controls the GitHub repository or the host can remove every control here. Never give an unattended agent those credentials
+- An agent that drives the owner's signed-in browser acts as the owner, outside the journal and the limits
+- The host name, Cloudflare's sign-in page and its OAuth addresses stay public. The app and its data do not
+
+### How to test
+
+- **Setup (local, from 14.3)** — `pnpm db:seed`, `pnpm dev`, then `claude mcp add --transport http whatidid-dev http://localhost:55001/mcp`
+- **Setup (hosted, 14.4)** — `claude mcp add --transport http whatidid https://<host>/mcp --header 'CF-Access-Client-Id: ${CF_ACCESS_CLIENT_ID}' --header 'CF-Access-Client-Secret: ${CF_ACCESS_CLIENT_SECRET}'`. The single quotes keep the secret out of the shell history and the settings file. Set both variables from the password manager before starting Claude Code
+
+1. Ask Claude Code "what is on my list today?". Expect the same open tasks as in the app, and no task moved
+2. Hosted: send the two service token headers to `https://<host>/` and to `https://<host>/mcp/../` with `curl --path-as-is`. Expect a 401 or 403, never the app
+3. Hosted: send a request to `/mcp` without the headers. Expect Cloudflare to refuse it, with nothing in the app's log
+4. From 14.8: ask for a task for tomorrow, a note, and a reminder in five minutes. Expect all three in the app after returning to its tab, and a notification on time
+5. From 14.8: ask it to rewrite a note, then to delete a task with subtasks, tags and a reminder. Undo both on the Agent activity page. Expect everything back as it was
+6. From 14.8: let it change a task, edit the same field in the app, then undo. Expect the conflict to be shown, and nothing changed until "Undo anyway"
+7. From 14.9: connect Claude Code, then claude.ai, without the service token. Expect the Cloudflare sign-in, then the same tools
+
+- **Cleanup** — undo the test calls, and run `claude mcp remove whatidid-dev`
+
+### Decisions (Phase 14)
+
+- **MCP, not a REST API** — Claude Code and claude.ai use it without extra code
+- **Inside the app, not a second container** — it shares the database code, limits and deploy
+- **Full control with undo, not fewer tools** — the owner wants agents to do what the UI can, also unattended
+- **Triggers, not code in each tool or "deleted" flags** — flags need a filter in every query, and code in each tool can miss a cascade
+- **The server's time zone, not a setting of its own** — `TZ` is the standard way to set it
+- **Agent reads do not roll tasks forward** — they include overdue tasks instead. The app moves them on the next visit
+- **Service token first, sign-in later** — it tests the server apart from OAuth, which has the open problems below
+- **Known limit: an open editor wins** — the note and task dialogs save their whole text, so saving an unsaved draft replaces what an agent wrote in the meantime, without a warning. The agent's text is still in the journal for 30 days
+
+### Open questions
+
+- **Does Managed OAuth work for an application with a path?** Its metadata is under `/.well-known/` on the host, outside `/mcp`, where the main application may answer with its sign-in page. Cloudflare's documentation does not say. If it fails, move the MCP application to its own host name (such as `mcp.<domain>`) that points to the same container; the app needs no change. That application must cover the **whole** host name, without a path, or the rest of the app's paths are open to the internet there
+- **Does the claude.ai connector work with Managed OAuth?** Reports differ: [claude-ai-mcp #410](https://github.com/anthropics/claude-ai-mcp/issues/410) was closed without a fix, and Claude Code worked there. One unconfirmed theory is that claude.ai leaves out the `resource` parameter that Cloudflare requires. If it fails, use Claude Code and service tokens, and do not build an OAuth server here
 
 ---
 
