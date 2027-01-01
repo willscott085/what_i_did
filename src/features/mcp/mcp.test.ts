@@ -384,9 +384,12 @@ describe("tool results", () => {
     const second = await read("get_item", {
       id: "long",
       offset: first.nextOffset,
+      partToken: first.partToken,
     });
 
     expect(first.nextOffset).toBe(49_999);
+    expect(first.contentVersion).toBeUndefined();
+    expect(second.contentVersion).toEqual(expect.any(String));
     expect(second.nextOffset).toBeNull();
     expect(first.content + second.content).toBe(content);
   });

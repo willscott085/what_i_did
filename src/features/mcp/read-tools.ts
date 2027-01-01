@@ -8,7 +8,6 @@ import {
   fetchSchedules,
   fetchSchedulesForItem,
 } from "~/features/schedules/operations";
-import type { Schedule } from "~/features/schedules/types";
 import { fetchTags } from "~/features/tags/operations";
 import {
   fetchBacklogTasks,
@@ -16,12 +15,19 @@ import {
   fetchTasksForDate,
 } from "~/features/tasks/operations";
 import { TEXT_MAX, idString, isoDate } from "~/utils/validation";
+import {
+  contentVersion,
+  cut,
+  partToken,
+  preview,
+  PREVIEW_FETCH,
+  toItem,
+  toReminder,
+  toTag,
+} from "./results";
 import { addTool, ToolError, type ToolContext } from "./tool";
 
 const PAGE_SIZE = 50;
-const PREVIEW_MAX = 300;
-/** One more than a preview holds, which shows that there is more. */
-const PREVIEW_FETCH = PREVIEW_MAX + 1;
 const CONTENT_MAX = 50_000;
 
 const annotations = { readOnlyHint: true, openWorldHint: false };
@@ -50,16 +56,9 @@ export function addReadTools(context: ToolContext) {
       }),
       annotations,
     },
-    ({ view, date, tagId, includeCompleted, page }, today) => {
-      if (date && view !== "day") {
-        throw new ToolError("`date` is only for the view `day`");
-      }
-      if (tagId && view !== "tag") {
-        throw new ToolError("`tagId` is only for the view `tag`");
-      }
-
-      return readOnly(async (tx) => {
-        const tasks = await listTasks(tx);
+    ({ includeCompleted, page, ...list }, today) =>
+      readOnly(async (tx) => {
+        const tasks = await listTasks(tx, list, today, context.timeZone);
         const shown = includeCompleted
           ? tasks
           : tasks.filter((task) => !task.dateCompleted);
@@ -78,24 +77,7 @@ export function addReadTools(context: ToolContext) {
           })),
           nextPage,
         };
-      });
-
-      async function listTasks(tx: Executor) {
-        if (view === "backlog") return fetchBacklogTasks(tx);
-        if (view === "tag") {
-          if (!tagId) throw new ToolError("The view `tag` needs a `tagId`");
-          const { tag, tasks } = await fetchTasksByTag(tx, { tagId });
-          if (!tag) throw new ToolError("No tag has this `tagId`");
-          return tasks;
-        }
-        const day = date ?? today;
-        return fetchTasksForDate(
-          tx,
-          { date: day, includeOverdue: day === today },
-          context.timeZone,
-        );
-      }
-    },
+      }),
   );
 
   addTool(
@@ -187,14 +169,7 @@ export function addReadTools(context: ToolContext) {
         const { rows, nextPage } = pageOf(shown, page);
 
         return {
-          tags: rows.map((tag) => ({
-            id: tag.id,
-            name: tag.name,
-            description: tag.description,
-            color: tag.color,
-            pinned: tag.datePinned !== null,
-            archived: tag.dateArchived !== null,
-          })),
+          tags: rows.map(toTag),
           nextPage,
         };
       }),
@@ -225,17 +200,7 @@ export function addReadTools(context: ToolContext) {
         });
 
         return {
-          items: found.slice(0, PAGE_SIZE).map((item) => ({
-            id: item.id,
-            type: item.type,
-            title: item.title,
-            ...preview(item.content),
-            date: item.date,
-            dateCompleted: item.dateCompleted,
-            parentTaskId: item.parentItemId,
-            dateUpdated: item.dateUpdated,
-            tags: item.tags,
-          })),
+          items: found.slice(0, PAGE_SIZE).map(toItem),
           nextPage: found.length > PAGE_SIZE ? page + 1 : null,
         };
       }),
@@ -247,30 +212,45 @@ export function addReadTools(context: ToolContext) {
     {
       title: "Get an item",
       description:
-        "Get a task, note or event with its content, tags, subtasks and reminders. Long content comes in parts: if `nextOffset` is not null, pass it as `offset` for the next one.",
+        "Get a task, note or event with its content, tags, subtasks and reminders. Long content comes in parts: if `nextOffset` is not null, pass it as `offset`, with the `partToken`, for the next one. The last part has the `contentVersion`, which update_item needs to replace the content.",
       inputSchema: z.strictObject({
         id: idString,
         offset: z.int().min(0).default(0),
+        partToken: z
+          .string()
+          .max(100)
+          .optional()
+          .describe("Required with `offset`: from the part before"),
       }),
       annotations,
     },
-    ({ id, offset }) =>
+    ({ id, offset, partToken: token }) =>
       readOnly(async (tx) => {
         const item = await getItem(tx, { id });
         if (!item) throw new ToolError("No item has this `id`");
+        // So that parts of two versions cannot pass for one text.
+        if (offset > 0 && token !== partToken(item.content, offset)) {
+          throw new ToolError(
+            "The content has changed, or `offset` and `partToken` are not from the last part. Start again without them.",
+          );
+        }
         const reminders = await fetchSchedulesForItem(tx, { itemId: id });
         const content = item.content?.slice(offset) ?? null;
         const part = content && cut(content, CONTENT_MAX);
+        const nextOffset =
+          content && part && part.length < content.length
+            ? offset + part.length
+            : null;
 
         return {
           id: item.id,
           type: item.type,
           title: item.title,
           content: part,
-          nextOffset:
-            content && part && part.length < content.length
-              ? offset + part.length
-              : null,
+          nextOffset,
+          ...(nextOffset === null
+            ? { contentVersion: contentVersion(item.content) }
+            : { partToken: partToken(item.content, nextOffset) }),
           date: item.date,
           dateCompleted: item.dateCompleted,
           parentTaskId: item.parentItemId,
@@ -286,6 +266,39 @@ export function addReadTools(context: ToolContext) {
           reminders: reminders.map(toReminder),
         };
       }),
+  );
+}
+
+/** The tasks of a list, completed ones too. Today has the overdue ones, last. */
+export async function listTasks(
+  tx: Executor,
+  {
+    view,
+    date,
+    tagId,
+  }: { view: "day" | "backlog" | "tag"; date?: string; tagId?: string },
+  today: string,
+  timeZone: string,
+) {
+  if (date && view !== "day") {
+    throw new ToolError("`date` is only for the view `day`");
+  }
+  if (tagId && view !== "tag") {
+    throw new ToolError("`tagId` is only for the view `tag`");
+  }
+
+  if (view === "backlog") return fetchBacklogTasks(tx);
+  if (view === "tag") {
+    if (!tagId) throw new ToolError("The view `tag` needs a `tagId`");
+    const { tag, tasks } = await fetchTasksByTag(tx, { tagId });
+    if (!tag) throw new ToolError("No tag has this `tagId`");
+    return tasks;
+  }
+  const day = date ?? today;
+  return fetchTasksForDate(
+    tx,
+    { date: day, includeOverdue: day === today },
+    timeZone,
   );
 }
 
@@ -306,30 +319,5 @@ function pageOf<T>(all: T[], page: number) {
   return {
     rows: all.slice(end - PAGE_SIZE, end),
     nextPage: all.length > end ? page + 1 : null,
-  };
-}
-
-function preview(content: string | null) {
-  const start = content && cut(content, PREVIEW_MAX);
-  return { content: start, contentTruncated: start !== content };
-}
-
-/** The start of a text, without half of a surrogate pair at the end. */
-function cut(text: string, max: number): string {
-  if (text.length <= max) return text;
-  const splitsPair = /^[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(
-    text.slice(max - 1, max + 1),
-  );
-  return text.slice(0, splitsPair ? max - 1 : max);
-}
-
-function toReminder(schedule: Schedule) {
-  return {
-    id: schedule.id,
-    remindAt: schedule.reminderTime,
-    snoozedUntil: schedule.snoozedUntil,
-    repeat: schedule.rrule,
-    createTask: schedule.cloneOnFire,
-    status: schedule.status,
   };
 }

@@ -1254,10 +1254,10 @@ Reads return `today`, `timeZone` and ids. Lists return at most 50 entries, with 
 | `list_reminders`   | `page?`                                                                                                           | Active and snoozed, next first                                                                         |
 | `list_tags`        | `includeArchived?`, `page?`                                                                                       |                                                                                                        |
 | `search_items`     | `query`, `type?` (`task`, `note`, `event`), `page?`                                                               | Title, content and note keywords                                                                       |
-| `get_item`         | `id`, `offset?`                                                                                                   | Any type, with tags, subtasks, reminders and `dateUpdated`. Up to 50,000 characters, then `nextOffset` |
+| `get_item`         | `id`, `offset?`, `partToken?`                                                                                                   | Any type, with tags, subtasks, reminders and `dateUpdated`. Up to 50,000 characters, then `nextOffset` |
 | `create_task`      | `title`, `content?`, `date?` (none means Backlog), `tagIds?`, `parentTaskId?`                                     | The parent must be a top-level task                                                                    |
 | `create_note`      | `content`, `title?`, `date?`, `tagIds?`                                                                           |                                                                                                        |
-| `update_item`      | `id`, `title?`, `content?`, `baseUpdated?`, `appendContent?`, `date?`, `completed?`, `tagIds?`                    | Null clears `content` (not for notes) or `date`. `tagIds` replaces the list                            |
+| `update_item`      | `id`, `title?`, `content?`, `contentVersion?`, `appendContent?`, `date?`, `completed?`, `tagIds?`                    | Null clears `content` (not for notes) or `date`. `tagIds` replaces the list                            |
 | `delete_item`      | `id`                                                                                                              | A task with its subtasks, or a note, as in the UI                                                      |
 | `reorder_items`    | `view` (`day`, `backlog`, `tag`, `notes`), `date?`, `tagId?`, `ids`                                               | Needs every open id of that list, since all its keys are written again                                 |
 | `create_reminder`  | `itemId?` or `title?`, `content?`, `tagIds?`; `remindAt`, `repeat?`, `createTask?`                                | On an existing item, or stand-alone                                                                    |
@@ -1270,7 +1270,7 @@ Reads return `today`, `timeZone` and ids. Lists return at most 50 entries, with 
 | `delete_tag`       | `id`                                                                                                              | Items stay                                                                                             |
 
 - The app's own limits apply (notes 500,000 characters, other text 1,000). `tagIds` holds at most 20 ids, and unknown ids get a clear error
-- `content` needs `baseUpdated`, the `dateUpdated` that the agent last read, and is refused if the item has changed since. This stops an agent from writing over an edit that it has not seen
+- `content` needs `contentVersion`, a hash of the stored content, and is refused if that has changed. Only the last part of `get_item` and a write that sent all of the content give it, and each later part needs the token of the one before. This stops an agent from replacing text that has changed since it read it. Appends, deletes and other fields have no such check, only undo
 - `completed: true` on a completed task keeps its first time. A new `date` for a completed task follows the rule in `useMoveTaskToDate` (noon on that day, or open again if it is in the future). Subtasks get no `date`
 - `remindAt` is a time in the server's zone such as `2027-03-01T09:00`, or one with an offset. It must be in the future, as the scheduler fires a past one at once. `repeat` is an RRULE checked by `rruleString`
 - Input schemas are strict, flat objects, with cross-field rules checked in the tool, because some clients refuse a top-level `anyOf`
@@ -1353,13 +1353,20 @@ Each step is safe to deploy on its own, as long as the owner does the roll-out p
 **14.6: Agent activity page**
 
 - [x] `src/routes/_app/agents.tsx`, linked from the foot of the Tags page so that phones reach it too, with a confirmation that shows what will change
-- [ ] Tests: server function tests, and an E2E test that undoes a call after a conflict
+- [x] Tests: server function tests, and an E2E test that undoes a call after a conflict
 
 **14.7: Write tools**
 
-- [ ] `src/features/mcp/write-tools.ts`, one PR for items and one for reminders and tags
-- [ ] A test that loops over all registered tools: each one without `readOnlyHint` must have a case, and undoing that case must give back identical tables. So a new tool cannot skip the journal
-- [ ] Tests: rows equal to those the UI creates, a stale `baseUpdated`, two appends at once keep both, daylight saving for `remindAt`, strict inputs, no write tool without `MCP_ALLOW_WRITES`, and no call to the AI provider
+- [x] `src/features/mcp/write-tools.ts`, for items, reminders and tags, in one branch. Where the table above left room, the stricter reading:
+  - An event gets no `date`. `delete_reminder` leaves its item, so `delete_item` deletes an event once it has no active or snoozed reminder
+  - `title: null` is only for notes
+  - A dismissed or completed reminder can only be deleted, or started again with a new `remindAt`
+  - `color` takes a hex value or a colour name, since the app puts it in a `style` attribute
+  - `reorder_items` for today takes the overdue tasks too, but they stay last: a write does not roll tasks forward either, since the server's zone may not be the owner's
+  - `completed: true` on an open task is always now, also with a past `date` in the same call
+  - `update_item` refuses a stale `contentVersion` also without `content`
+- [x] A test that loops over all registered tools: each one without `readOnlyHint` must have a case, and undoing that case must give back identical tables. So a new tool cannot skip the journal
+- [x] Tests: rows equal to those the UI creates, a stale `contentVersion`, two appends at once keep both, daylight saving for `remindAt`, strict inputs, no write tool without `MCP_ALLOW_WRITES`, and no call to the AI provider
 
 **14.8: Allow writes (owner, no code)**
 

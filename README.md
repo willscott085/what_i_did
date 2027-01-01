@@ -147,7 +147,7 @@ The server also refuses state-changing requests and server function calls (`/_se
 
 ### Agent access (MCP)
 
-AI agents can read your tasks, notes, reminders and tags through an [MCP](https://modelcontextprotocol.io) server at `/mcp`. It is off until you set `CF_ACCESS_MCP_AUD`, and this version has no tools that change data. What an agent reads goes to that agent's AI provider.
+AI agents can read your tasks, notes, reminders and tags through an [MCP](https://modelcontextprotocol.io) server at `/mcp`. It is off until you set `CF_ACCESS_MCP_AUD`, and read-only until you [allow changes](#letting-agents-change-data). What an agent reads goes to that agent's AI provider.
 
 `/mcp` needs an Access application of its own, so that an agent's token opens nothing else:
 
@@ -174,8 +174,6 @@ All agents together can make 300 requests and 120 tool calls a minute, and 3 too
 
 **To turn it off,** unset `CF_ACCESS_MCP_AUD` and recreate the container. To block one agent, disable its service token in Cloudflare or remove its client ID.
 
-`MCP_ALLOW_WRITES` is for tools that change data. This version has none, so it has no effect yet: leave it unset.
-
 In the dev server, `/mcp` is on and needs no sign-in, as long as the `CF_ACCESS_*` variables are unset:
 
 ```sh
@@ -183,6 +181,18 @@ claude mcp add --transport http whatidid-dev http://localhost:55001/mcp
 ```
 
 A built server without Cloudflare Access never serves `/mcp`.
+
+#### Letting agents change data
+
+Set `MCP_ALLOW_WRITES=true` and recreate the container. Agents then get tools to create, change, reorder and delete tasks, notes, reminders and tags, as you can in the app. This applies to every agent that can connect. Before you turn it on, run `scripts/db-backup.sh` every day and keep the copies on another machine: the history below is in the same database, so it is lost with it.
+
+- **Undo** — each change is recorded with what was there before. The **Agent activity** page, linked from the foot of the Tags page, lists the changes and undoes one, or everything since a point. The history holds 30 days, including text that an agent deleted. Agents cannot read, undo or delete it.
+- **Limits** — all agents together can make 60 changes a minute and 1,000 a day, and delete 50 items, tags and reminders an hour, counting the subtasks and reminders that go with them. They cannot add a repeating reminder while 50 are active, and cannot change anything once the history takes 500 MB. A change over a limit is not saved, and you get a notification, at most one an hour.
+- **Your edits** — to replace the content of an item, an agent must name the version of that content, which it gets only with the end of a full read or by writing all of it itself, so it cannot replace text that you have changed since. Adding to the end, deleting, and changing titles, dates and tags have no such check, only undo. The reverse is not true: saving a dialog that you opened earlier replaces what an agent wrote in a field that you edited.
+- **Times** — reminders use `TZ` unless the agent gives an offset, and must be in the future.
+- **No AI provider** — a change by an agent sends nothing to xAI. If you later save an untitled note in the app, that is sent as usual.
+
+Keep the approval of these tools on in interactive clients. To go back to reading, unset `MCP_ALLOW_WRITES` and recreate the container.
 
 ### Closed origin
 
@@ -250,7 +260,7 @@ To restore (steps 2 and 3 can run in that same container, with their command in 
 | `ALLOW_UNAUTHENTICATED`    | Server          | No       | `true` allows a production server with no `CF_ACCESS_*` set              |
 | `CF_ACCESS_MCP_AUD`        | Server          | No       | Audience tag of the Access application for `/mcp`; turns agent access on |
 | `CF_ACCESS_MCP_CLIENT_IDS` | Server          | No       | Client IDs of the service tokens that `/mcp` accepts, comma-separated    |
-| `MCP_ALLOW_WRITES`         | Server          | No       | `true` or `false` (default); no effect yet                               |
+| `MCP_ALLOW_WRITES`         | Server          | No       | `true` lets agents change data; `false` by default                       |
 | `TZ`                       | Server          | No       | Time zone for agents, such as `Europe/London`; the image uses UTC        |
 | `AI_PROVIDER`              | Server          | No       | `xai` (default and only value)                                           |
 | `AI_API_KEY`               | Server          | No       | xAI API key (or Docker secret `ai_api_key`)                              |

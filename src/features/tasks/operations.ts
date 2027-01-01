@@ -6,7 +6,6 @@ import {
   isNotNull,
   isNull,
   lte,
-  notInArray,
   or,
   sql,
 } from "drizzle-orm";
@@ -14,13 +13,13 @@ import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import { items, itemTags, tags } from "~/db/schema";
 import { DEFAULT_USER_ID } from "~/db/user";
 import {
-  addTags,
   checkContentLength,
   completedOnDate,
   insertItem,
   itemColumns,
   lastSortKey,
   reorderItems,
+  setTags,
   type Executor,
 } from "~/features/items/server";
 import { TagSummary } from "~/features/items/types";
@@ -120,15 +119,7 @@ export async function updateTask(
       )
       .returning();
 
-    if (itemResult && tagIds !== undefined) {
-      // Tags that stay keep their row, which holds the task's place there.
-      await tx
-        .delete(itemTags)
-        .where(
-          and(eq(itemTags.itemId, id), notInArray(itemTags.tagId, tagIds)),
-        );
-      await addTags(tx, id, tagIds);
-    }
+    if (itemResult && tagIds !== undefined) await setTags(tx, id, tagIds);
 
     return itemResult;
   });
