@@ -38,7 +38,8 @@ const serverSchema = z
         "Must be a mailto: or https: URL",
       )
       .optional(),
-    // Cloudflare Access — requests are not authenticated if both are unset
+    // Cloudflare Access — all three, which only ALLOW_UNAUTHENTICATED=true lets
+    // a production server do without
     CF_ACCESS_TEAM_DOMAIN: z
       .string()
       .transform((value) =>
@@ -65,16 +66,28 @@ const serverSchema = z
         "Must be the 64-character Application Audience tag",
       )
       .optional(),
+    // The only email address whose Access token is accepted
+    CF_ACCESS_EMAIL: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .pipe(z.email("Must be one bare email address, like you@example.com"))
+      .optional(),
+    ALLOW_UNAUTHENTICATED: z.enum(["true", "false"]).optional(),
   })
   .superRefine((env, ctx) => {
-    const names = ["CF_ACCESS_TEAM_DOMAIN", "CF_ACCESS_AUD"];
-    const missing = names.filter((name) => !env[name]);
-    if (missing.length !== 1) return;
-    ctx.addIssue({
-      code: "custom",
-      path: missing,
-      message: `Required when ${names.find((name) => env[name])} is set`,
-    });
+    const names = ["CF_ACCESS_TEAM_DOMAIN", "CF_ACCESS_AUD", "CF_ACCESS_EMAIL"];
+    const set = names.filter((name) => env[name]);
+    const required =
+      set.length > 0 ||
+      (env.NODE_ENV === "production" && env.ALLOW_UNAUTHENTICATED !== "true");
+    if (!required) return;
+    const message = set.length
+      ? `Required when ${set.join(" and ")} is set`
+      : "Required in production, unless ALLOW_UNAUTHENTICATED=true";
+    for (const name of names) {
+      if (!env[name]) ctx.addIssue({ code: "custom", path: [name], message });
+    }
   });
 
 /** Validate server env vars. An empty string counts as unset. */

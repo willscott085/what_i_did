@@ -15,7 +15,7 @@
   "dockerComposeFile": "docker-compose.yml",
   "workspaceFolder": "/workspaces/what_i_did",
   "postCreateCommand": "npm install -g pnpm && pnpm install",
-  "postAttachCommand": "pnpm db:migrate && pnpm dev",
+  "postAttachCommand": "pnpm db:migrate && pnpm dev --host 127.0.0.1",
   "forwardPorts": [55001, 5432],
   "customizations": {
     "vscode": {

@@ -11,14 +11,16 @@ import { SECURITY_HEADERS } from "./src/config/security-headers";
 // compares it with `version.json` to notice a new deploy.
 const buildId = (process.env.BUILD_ID ||= String(Date.now()));
 
-export default defineConfig({
-  define: { __BUILD_ID__: JSON.stringify(buildId) },
+export default defineConfig(({ command }) => ({
+  define: {
+    __BUILD_ID__: JSON.stringify(buildId),
+    __BUILT__: JSON.stringify(command === "build"),
+  },
   resolve: {
     tsconfigPaths: true,
   },
   server: {
     port: 55001,
-    host: true,
   },
   plugins: [
     tanstackStart(),
@@ -68,4 +70,4 @@ export default defineConfig({
     // Lets a test run the real request handler, which imports virtual modules.
     server: { deps: { inline: [/@tanstack\/(react-start|start-)/] } },
   },
-});
+}));

@@ -73,6 +73,8 @@ test.describe("Task Management", () => {
   test("should create a task with a start date", async ({ page }) => {
     await waitForHydration(page);
     const taskName = `Start date task ${Date.now()}`;
+    // Always ahead of today: an open task with a past date rolls forward.
+    const startDate = `${new Date().getFullYear() + 1}-06-15`;
 
     await page.getByRole("button", { name: "Add task" }).click();
     const dialog = page.getByRole("dialog");
@@ -81,14 +83,14 @@ test.describe("Task Management", () => {
     await dialog.getByLabel("Title").fill(taskName);
     // Open the date picker popover, type the date into its input, then close.
     await dialog.getByLabel("Start Date").click();
-    await page.getByPlaceholder("YYYY-MM-DD").fill("2026-12-31");
+    await page.getByPlaceholder("YYYY-MM-DD").fill(startDate);
     await page.keyboard.press("Escape");
 
     await dialog.getByRole("button", { name: "Create" }).click();
     await expect(dialog).not.toBeVisible();
 
     // Navigate to the date where the task was created
-    await page.goto("/day/2026-12-31");
+    await page.goto(`/day/${startDate}`);
     await page.locator("[data-hydrated]").waitFor({ state: "visible" });
     await expect(page.getByRole("textbox", { name: taskName })).toBeVisible();
 

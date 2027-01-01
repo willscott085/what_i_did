@@ -1,6 +1,6 @@
 export const SECURITY_HEADERS = {
   "content-security-policy":
-    "frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+    "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; img-src 'self' data:",
   "x-content-type-options": "nosniff",
   "referrer-policy": "same-origin",
 };
