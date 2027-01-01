@@ -187,3 +187,65 @@ it("a built server loads without Access, with a warning, if allowed", async () =
   expect(await checkAccess(request())).toBeNull();
   expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("WARNING"));
 });
+
+describe("the two audiences", () => {
+  const MCP_AUD = "c".repeat(64);
+  const CLIENT = "abc123.access";
+
+  async function loadMcp() {
+    vi.stubEnv("CF_ACCESS_MCP_AUD", MCP_AUD);
+    vi.stubEnv("CF_ACCESS_MCP_CLIENT_IDS", `other.access, ${CLIENT}`);
+    await load();
+    return import("./access");
+  }
+
+  const signed = (aud: string, claims: Record<string, string>) =>
+    sign({ aud }, "k1", key, claims);
+
+  it.each<[string, "app" | "mcp", string]>([
+    ["the MCP audience for the app", "app", MCP_AUD],
+    ["the app audience for MCP", "mcp", AUD],
+  ])("refuses %s", async (_name, target, aud) => {
+    const { checkAccess } = await loadMcp();
+    const token = await signed(aud, { email: EMAIL });
+
+    expect((await checkAccess(request(token), target))?.status).toBe(403);
+  });
+
+  it("refuses a service token for the app", async () => {
+    const { checkAccess } = await loadMcp();
+
+    for (const aud of [AUD, MCP_AUD]) {
+      const token = await signed(aud, { common_name: CLIENT });
+      expect((await checkAccess(request(token), "app"))?.status).toBe(403);
+    }
+  });
+
+  it("takes the owner at /mcp, as `user`", async () => {
+    const { checkAccess, mcpActor } = await loadMcp();
+    const req = request(await signed(MCP_AUD, { email: EMAIL }));
+
+    expect(await checkAccess(req, "mcp")).toBeNull();
+    expect(mcpActor(req)).toBe("user");
+  });
+
+  it("takes a listed service token at /mcp, as its client ID", async () => {
+    const { checkAccess, mcpActor } = await loadMcp();
+    const req = request(await signed(MCP_AUD, { common_name: CLIENT }));
+
+    expect(await checkAccess(req, "mcp")).toBeNull();
+    expect(mcpActor(req)).toBe(CLIENT);
+  });
+
+  it.each<[string, Record<string, string>]>([
+    ["another email", { email: "someone@example.com" }],
+    ["a client ID that is not listed", { common_name: "no.access" }],
+    ["both claims", { email: EMAIL, common_name: CLIENT }],
+    ["neither claim", {}],
+  ])("refuses at /mcp: %s", async (_name, claims) => {
+    const { checkAccess } = await loadMcp();
+    const token = await signed(MCP_AUD, claims);
+
+    expect((await checkAccess(request(token), "mcp"))?.status).toBe(403);
+  });
+});

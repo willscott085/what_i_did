@@ -1237,7 +1237,7 @@ The app has a small dataset, the schema is young, and we're about to add a third
 
 - **SDK** — `@modelcontextprotocol/server` (v2 of the official TypeScript SDK, at least 2.3.0, which fixes a memory exhaustion and a leak between clients; it needs zod 4, which the app has). `createMcpHandler(factory).fetch(request)` takes a web `Request`, so it fits `src/server.ts` without an adapter. The factory makes a new server for every request. It keeps no sessions, and serves the 2026-07-28 protocol and older clients. v1 (`@modelcontextprotocol/sdk`) brings in Express and Hono and is not needed
 - **Routing** — in `respond()` in `src/server.ts`, after `isRefusedCrossOrigin`: if MCP is on and `pathname === "/mcp"` exactly, check the token against the MCP audience and the list of allowed clients, and answer from the MCP handler. This branch never reaches `handler.fetch`. Every other path, including `/mcp/`, `/mcp/x` and `/%6Dcp`, needs the main audience as today
-- **Off by default** — MCP is on only when `CF_ACCESS_MCP_AUD` is set, or in the dev server (`import.meta.env.DEV`) while Access is off. A production server without Access never serves it. The handler is loaded with `await import()` only when MCP is on, so a fault in it cannot stop the app from starting
+- **Off by default** — MCP is on only when `CF_ACCESS_MCP_AUD` is set, or in the dev server (`import.meta.env.DEV`, and not a built server, since a build with `NODE_ENV=development` sets it too) while Access is off. A production server without Access never serves it. The handler is loaded with `await import()` only when MCP is on, so a fault in it cannot stop the app from starting
 - **Read-only by default** — without `MCP_ALLOW_WRITES=true` the write tools are not registered
 - **Time zone** — agents send no `tz` cookie, so "today" and "09:00" use the server's zone, `Intl.DateTimeFormat().resolvedOptions().timeZone`. The Docker image sets none, so that is **UTC** until the owner sets `TZ` (such as `TZ=Europe/London`) on the container. An unknown name gives `undefined`: use UTC and log a warning. The log shows the zone when MCP loads
 - **`TZ` does not change the rest of the app** — stored times are UTC, reminders repeat in the zone stored on each, and without a cookie the server uses `"UTC"` by name. All 385 unit tests pass with `TZ` set to UTC, New York and Auckland. Only dates in server-rendered HTML follow it, until the browser takes over
@@ -1252,7 +1252,7 @@ Reads return `today`, `timeZone` and ids. Lists return at most 50 entries, with 
 | `list_tasks`       | `view` (`day`, `backlog`, `tag`), `date?` (default today), `tagId?`, `includeCompleted?` (default false), `page?` | Today includes overdue tasks, as in the app                                                            |
 | `list_notes`       | `date?`, `tagId?`, `page?`                                                                                        | Newest edit first                                                                                      |
 | `list_reminders`   | `page?`                                                                                                           | Active and snoozed, next first                                                                         |
-| `list_tags`        | `includeArchived?`                                                                                                |                                                                                                        |
+| `list_tags`        | `includeArchived?`, `page?`                                                                                       |                                                                                                        |
 | `search_items`     | `query`, `type?` (`task`, `note`, `event`), `page?`                                                               | Title, content and note keywords                                                                       |
 | `get_item`         | `id`, `offset?`                                                                                                   | Any type, with tags, subtasks, reminders and `dateUpdated`. Up to 50,000 characters, then `nextOffset` |
 | `create_task`      | `title`, `content?`, `date?` (none means Backlog), `tagIds?`, `parentTaskId?`                                     | The parent must be a top-level task                                                                    |
@@ -1320,24 +1320,24 @@ Each step is safe to deploy on its own, as long as the owner does the roll-out p
 
 **14.2: Shared operations (no change in behaviour)**
 
-- [ ] `operations.ts` in `tasks`, `notes`, `schedules` and `tags`, with the logic of every server function that has a tool. Handlers keep their validators, read the cookie, and call these
-- [ ] The helpers in `src/features/items/server.ts` that use `db` (`checkContentLength`, `reorderItems`) take the transaction as an argument
-- [ ] `rollForwardStaleTasks` stays in the handlers: a read by an agent must not move tasks
-- [ ] Tests: the existing server tests pass unchanged, no `operations.ts` imports `db`, and the client build holds no `drizzle-orm` or `postgres` code
+- [x] `operations.ts` in `tasks`, `notes`, `schedules` and `tags`, with the logic of every server function that has a tool. Handlers keep their validators, read the cookie, and call these
+- [x] The helpers in `src/features/items/server.ts` that use `db` (`checkContentLength`, `reorderItems`) take the transaction as an argument
+- [x] `rollForwardStaleTasks` stays in the handlers: a read by an agent must not move tasks
+- [x] Tests: the existing server tests pass unchanged, no `operations.ts` imports `db`, and the client build holds no `drizzle-orm` or `postgres` code
 
 **14.3: `/mcp` with the read tools**
 
-- [ ] `src/config/env.schema.mjs`: `CF_ACCESS_MCP_AUD` (64 hex characters, different from `CF_ACCESS_AUD`, needs the other `CF_ACCESS_*` variables), `CF_ACCESS_MCP_CLIENT_IDS` (client IDs of service tokens, separated by commas; none by default) and `MCP_ALLOW_WRITES` (`true` or `false`)
-- [ ] `src/config/access.ts`: `checkAccess(request, "app" | "mcp")` picks the one accepted audience. `"app"` needs the owner's email. `"mcp"` needs either a `common_name` from the list or the owner's email, and refuses a token with both or neither
-- [ ] `src/server.ts`: the branch described above, with `cache-control: no-store`
-- [ ] `src/features/mcp/handler.ts` (SDK set-up, zone, server instructions), `src/features/mcp/read-tools.ts`, `src/features/items/operations.ts` (`getItem`, and `searchItems` taken from `searchNotes`, which then calls it)
-- [ ] One wrapper around every tool: runs it in `trackRequest` (older clients get a stream, so the response returns before the tool is done), logs the tool, id and actor, and turns unexpected errors into a generic message after logging `redactDbError(err)`
-- [ ] `maxRequestBodySize` 4 MB, `maxToolInputElements` 2,000 on each `McpServer` (the memory fix does nothing without it; `reorder_items` takes at most 1,000 ids), `maxSubscriptions: 0`, so that no open stream delays a shutdown, and the limit of 120 calls a minute
-- [ ] README: the variables, `TZ`, and an "Agent access" section. Add them to the tables at the end of this file
-- [ ] Tests, `access.test.ts` and `env.schema.test.ts`: each audience is refused on the other side, a service token is refused for `"app"`, `"mcp"` refuses another email, a client ID that is not listed, and a token with both claims or neither, and each invalid set of variables is refused
-- [ ] Tests, `src/server.test.ts`: `/mcp`, `/mcp?x=1` and `/x/../mcp` ask for the MCP audience; `/mcp/`, `/mcp/x`, `/MCP`, `/%6Dcp`, `//mcp`, `/mcp/../_serverFn/abc`, `/mcp%2F..%2F_serverFn/abc` and `/_serverFn/abc?path=/mcp` ask for the main one; a cross-site POST to `/mcp` is refused
-- [ ] Tests, MCP is off, so `/mcp` asks for the main audience and never reaches the MCP handler: without `CF_ACCESS_MCP_AUD`, both with `DEV` stubbed false and Access off, and with `DEV` true and Access on
-- [ ] Tests, `src/features/mcp/mcp.test.ts` with the PGlite harness: real JSON-RPC requests through `src/server.ts` in both protocol versions, GET answers 405, each tool's result, reads change no rows, an unknown `TZ`, and errors and logs hold no user content
+- [x] `src/config/env.schema.mjs`: `CF_ACCESS_MCP_AUD` (64 hex characters, different from `CF_ACCESS_AUD`, needs the other `CF_ACCESS_*` variables), `CF_ACCESS_MCP_CLIENT_IDS` (client IDs of service tokens, separated by commas; none by default) and `MCP_ALLOW_WRITES` (`true` or `false`)
+- [x] `src/config/access.ts`: `checkAccess(request, "app" | "mcp")` picks the one accepted audience. `"app"` needs the owner's email. `"mcp"` needs either a `common_name` from the list or the owner's email, and refuses a token with both or neither
+- [x] `src/server.ts`: the branch described above, with `cache-control: no-store`
+- [x] `src/features/mcp/handler.ts` (SDK set-up, zone, server instructions), `src/features/mcp/read-tools.ts`, `src/features/items/operations.ts` (`getItem`, and `searchItems` taken from `searchNotes`, which then calls it)
+- [x] One wrapper around every tool, in `src/features/mcp/tool.ts`: runs it in `trackRequest` (older clients get a stream, so the response returns before the tool is done), logs the tool, id and actor, and turns unexpected errors into a generic message after logging `redactDbError(err)`. Read tools run in a read-only transaction, so that Postgres refuses a write
+- [x] `maxRequestBodySize` 4 MB, `maxToolInputElements` 2,000 on each `McpServer` (the memory fix does nothing without it; `reorder_items` takes at most 1,000 ids), `maxSubscriptions: 0`, so that no open stream delays a shutdown, and the limit of 120 calls a minute
+- [x] README: the variables, `TZ`, and an "Agent access" section. Add them to the tables at the end of this file
+- [x] Tests, `access.test.ts` and `env.schema.test.ts`: each audience is refused on the other side, a service token is refused for `"app"`, `"mcp"` refuses another email, a client ID that is not listed, and a token with both claims or neither, and each invalid set of variables is refused
+- [x] Tests, `src/server.test.ts`: `/mcp`, `/mcp?x=1` and `/x/../mcp` ask for the MCP audience; `/mcp/`, `/mcp/x`, `/MCP`, `/%6Dcp`, `//mcp`, `/mcp/../_serverFn/abc`, `/mcp%2F..%2F_serverFn/abc` and `/_serverFn/abc?path=/mcp` ask for the main one; a cross-site POST to `/mcp` is refused
+- [x] Tests, MCP is off, so `/mcp` asks for the main audience and never reaches the MCP handler: without `CF_ACCESS_MCP_AUD`, both with `DEV` stubbed false and Access off, and with `DEV` true and Access on
+- [x] Tests, `src/features/mcp/mcp.test.ts` with the PGlite harness: real JSON-RPC requests through `src/server.ts` in both protocol versions, GET answers 405, each tool's result, reads change no rows, an unknown `TZ`, and errors and logs hold no user content
 
 **14.4: Go live, read-only (owner, no code)**
 
@@ -1494,15 +1494,19 @@ tasks ──── taskTags ──── tags ──── noteTags ────
 
 ### Environment Variables
 
-| Variable                | Scope  | Phase | Description                                                                          |
-| ----------------------- | ------ | ----- | ------------------------------------------------------------------------------------ |
-| `DATABASE_URL`          | Server | 3     | PostgreSQL connection string (e.g., `postgres://whatidid:whatidid@db:5432/whatidid`) |
-| `AI_PROVIDER`           | Server | 7     | `xai` (default and only value)                                                       |
-| `AI_API_KEY`            | Server | 7     | xAI API key for Grok (optional — AI degrades gracefully)                             |
-| `VITE_VAPID_PUBLIC_KEY` | Client | 9     | Same public key, set at build time (client subscribes)                               |
-| `VAPID_PUBLIC_KEY`      | Server | 9     | Web Push VAPID public key (server signs)                                             |
-| `VAPID_PRIVATE_KEY`     | Server | 9     | Web Push VAPID private key (server-only, never exposed to client)                    |
-| `VAPID_SUBJECT`         | Server | 9     | VAPID subject — `mailto:` or `https:` URL identifying the app                        |
+| Variable                   | Scope  | Phase | Description                                                                          |
+| -------------------------- | ------ | ----- | ------------------------------------------------------------------------------------ |
+| `DATABASE_URL`             | Server | 3     | PostgreSQL connection string (e.g., `postgres://whatidid:whatidid@db:5432/whatidid`) |
+| `AI_PROVIDER`              | Server | 7     | `xai` (default and only value)                                                       |
+| `AI_API_KEY`               | Server | 7     | xAI API key for Grok (optional — AI degrades gracefully)                             |
+| `VITE_VAPID_PUBLIC_KEY`    | Client | 9     | Same public key, set at build time (client subscribes)                               |
+| `VAPID_PUBLIC_KEY`         | Server | 9     | Web Push VAPID public key (server signs)                                             |
+| `VAPID_PRIVATE_KEY`        | Server | 9     | Web Push VAPID private key (server-only, never exposed to client)                    |
+| `VAPID_SUBJECT`            | Server | 9     | VAPID subject — `mailto:` or `https:` URL identifying the app                        |
+| `CF_ACCESS_MCP_AUD`        | Server | 14    | Audience tag of the Access application for `/mcp` (optional, turns agent access on)  |
+| `CF_ACCESS_MCP_CLIENT_IDS` | Server | 14    | Client IDs of the service tokens that `/mcp` accepts, separated by commas            |
+| `MCP_ALLOW_WRITES`         | Server | 14    | `true` registers the write tools (default `false`)                                   |
+| `TZ`                       | Server | 14    | Time zone for agents (UTC in the Docker image)                                       |
 
 ### New npm Packages by Phase
 
@@ -1517,3 +1521,4 @@ tasks ──── taskTags ──── tags ──── noteTags ────
 | 9B    | `rrule`                                                        |
 | 9F    | `web-push`                                                     |
 | 10    | TBD (auth library)                                             |
+| 14    | `@modelcontextprotocol/server`                                 |

@@ -7,6 +7,12 @@ const CERTS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 class CertsUnavailable extends Error {}
 
+/**
+ * What a token is good for: the whole app, or only the tools at `/mcp`. Each
+ * has an Access application, and so an audience, of its own.
+ */
+type Target = "app" | "mcp";
+
 const access = (() => {
   const { CF_ACCESS_TEAM_DOMAIN, CF_ACCESS_AUD, CF_ACCESS_EMAIL } = serverEnv;
   // The schema allows all three or none.
@@ -47,15 +53,48 @@ const access = (() => {
   };
 
   console.info(`[access] Verifying Cloudflare Access tokens from ${issuer}`);
-  return { issuer, audience: CF_ACCESS_AUD, email: CF_ACCESS_EMAIL, getKey };
+  return {
+    issuer,
+    audiences: { app: CF_ACCESS_AUD, mcp: serverEnv.CF_ACCESS_MCP_AUD },
+    email: CF_ACCESS_EMAIL,
+    mcpClientIds: serverEnv.CF_ACCESS_MCP_CLIENT_IDS ?? [],
+    getKey,
+  };
 })();
+
+/**
+ * Whether `/mcp` serves agents. Without Access, only the dev server does. A
+ * build made with NODE_ENV=development also has `DEV` set, hence `isBuilt`.
+ */
+export function isMcpOn(): boolean {
+  if (access) return access.audiences.mcp !== undefined;
+  return import.meta.env.DEV && !isBuilt;
+}
+
+const mcpActors = new WeakMap<Request, string>();
+
+/**
+ * Who sent a request that `checkAccess` let through to `/mcp`: the client ID of
+ * a service token, or `user` for the owner.
+ */
+export function mcpActor(request: Request): string {
+  return mcpActors.get(request) ?? "user";
+}
 
 /**
  * Verify the token Cloudflare Access adds to every request it lets through.
  * Returns the response to send instead when the request must be refused.
  */
-export async function checkAccess(request: Request): Promise<Response | null> {
+export async function checkAccess(
+  request: Request,
+  target: Target = "app",
+): Promise<Response | null> {
+  if (target === "mcp" && !isMcpOn()) return refuse(403, "MCP is off");
   if (!access) return null;
+
+  // `jwtVerify` skips the audience check when it is given none.
+  const audience = access.audiences[target];
+  if (!audience) return refuse(403, `no audience is set for ${target}`);
 
   const token = request.headers.get("cf-access-jwt-assertion");
   if (!token) return refuse(403, "no Cloudflare Access token");
@@ -63,16 +102,29 @@ export async function checkAccess(request: Request): Promise<Response | null> {
   try {
     const { payload } = await jwtVerify(token, access.getKey, {
       issuer: access.issuer,
-      audience: access.audience,
+      audience,
       algorithms: ["RS256"],
       requiredClaims: ["exp"],
       clockTolerance: 60,
     });
-    // Service tokens have no email, so they are refused too.
-    const { email } = payload;
-    if (typeof email !== "string" || email.toLowerCase() !== access.email) {
-      return refuse(403, "the token is not for CF_ACCESS_EMAIL");
+    const { email, common_name: clientId } = payload;
+    const isOwner =
+      typeof email === "string" && email.toLowerCase() === access.email;
+
+    // Service tokens have a client ID and no email.
+    if (target === "mcp" && clientId) {
+      if (email) return refuse(403, "the token has an email and a client ID");
+      if (
+        typeof clientId !== "string" ||
+        !access.mcpClientIds.includes(clientId)
+      ) {
+        return refuse(403, "the client is not in CF_ACCESS_MCP_CLIENT_IDS");
+      }
+      mcpActors.set(request, clientId);
+      return null;
     }
+
+    if (!isOwner) return refuse(403, "the token is not for CF_ACCESS_EMAIL");
     return null;
   } catch (err) {
     if (err instanceof CertsUnavailable) {

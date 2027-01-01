@@ -1,6 +1,6 @@
 import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
 import { healthResponse, schedulerHealthResponse } from "~/config/health";
-import { checkAccess } from "~/config/access";
+import { checkAccess, isMcpOn, mcpActor } from "~/config/access";
 import { isBuilt } from "~/config/built";
 import { registerShutdown, trackRequest } from "~/config/shutdown";
 import { isRefusedCrossOrigin } from "~/config/same-origin";
@@ -27,8 +27,24 @@ async function respond(request: Request): Promise<Response> {
     return new Response("Cross-origin request refused", { status: 403 });
   }
 
-  const refusal = await checkAccess(request);
+  // Only this exact path takes an agent's token, and it only leads to the tools.
+  if (pathname === "/mcp" && isMcpOn()) return respondMcp(request);
+
+  const refusal = await checkAccess(request, "app");
   if (refusal) return refusal;
 
   return trackRequest(async () => handler.fetch(request));
+}
+
+async function respondMcp(request: Request): Promise<Response> {
+  const refusal = await checkAccess(request, "mcp");
+  if (refusal) return refusal;
+
+  return trackRequest(async () => {
+    // Loaded here so that a fault in it cannot stop the app from starting.
+    const { handleMcp } = await import("~/features/mcp/handler");
+    const response = await handleMcp(request, mcpActor(request));
+    response.headers.set("cache-control", "no-store");
+    return response;
+  });
 }

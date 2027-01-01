@@ -16,6 +16,11 @@ function readSecret(name) {
   }
 }
 
+const accessAudience = z
+  .string()
+  .trim()
+  .regex(/^[0-9a-f]{64}$/, "Must be the 64-character Application Audience tag");
+
 const serverSchema = z
   .object({
     NODE_ENV: z
@@ -58,14 +63,7 @@ const serverSchema = z
           ),
       )
       .optional(),
-    CF_ACCESS_AUD: z
-      .string()
-      .trim()
-      .regex(
-        /^[0-9a-f]{64}$/,
-        "Must be the 64-character Application Audience tag",
-      )
-      .optional(),
+    CF_ACCESS_AUD: accessAudience.optional(),
     // The only email address whose Access token is accepted
     CF_ACCESS_EMAIL: z
       .string()
@@ -74,10 +72,39 @@ const serverSchema = z
       .pipe(z.email("Must be one bare email address, like you@example.com"))
       .optional(),
     ALLOW_UNAUTHENTICATED: z.enum(["true", "false"]).optional(),
+    // Agent access — `/mcp` is off without CF_ACCESS_MCP_AUD
+    CF_ACCESS_MCP_AUD: accessAudience.optional(),
+    // The ending keeps a client secret from being set here by mistake
+    CF_ACCESS_MCP_CLIENT_IDS: z
+      .string()
+      .transform((value) => value.split(",").map((id) => id.trim()))
+      .pipe(
+        z.array(
+          z
+            .string()
+            .regex(
+              /^[\w-]+\.access$/,
+              "Must be client IDs like 0123abcd.access, separated by commas",
+            ),
+        ),
+      )
+      .optional(),
+    MCP_ALLOW_WRITES: z.enum(["true", "false"]).optional(),
   })
   .superRefine((env, ctx) => {
     const names = ["CF_ACCESS_TEAM_DOMAIN", "CF_ACCESS_AUD", "CF_ACCESS_EMAIL"];
-    const set = names.filter((name) => env[name]);
+    const set = [
+      ...names,
+      "CF_ACCESS_MCP_AUD",
+      "CF_ACCESS_MCP_CLIENT_IDS",
+    ].filter((name) => env[name]);
+    if (env.CF_ACCESS_MCP_AUD && env.CF_ACCESS_MCP_AUD === env.CF_ACCESS_AUD) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["CF_ACCESS_MCP_AUD"],
+        message: "Must differ from CF_ACCESS_AUD",
+      });
+    }
     const required =
       set.length > 0 ||
       (env.NODE_ENV === "production" && env.ALLOW_UNAUTHENTICATED !== "true");

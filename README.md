@@ -114,6 +114,8 @@ The image is published to GHCR by `.github/workflows/deploy.yml` on every push t
 - `DATABASE_URL` — required. Migrations are applied automatically on container start by `boot.mjs` (idempotent — drizzle tracks applied migrations via the `__drizzle_migrations` table).
 - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` — required for push notifications. The image build takes the public key as `VITE_VAPID_PUBLIC_KEY` from the `VAPID_PUBLIC_KEY` repository variable, and the deploy workflow fails if that is empty.
 - `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, `CF_ACCESS_EMAIL` — required. See [Cloudflare Access](#cloudflare-access).
+- `CF_ACCESS_MCP_AUD`, `CF_ACCESS_MCP_CLIENT_IDS`, `MCP_ALLOW_WRITES` (optional) — let AI agents connect. Off by default. See [Agent access](#agent-access-mcp).
+- `TZ` (optional) — your time zone, such as `Europe/London`. Agents use it for "today". Without it, the container uses UTC. The app itself uses the browser's zone.
 - `AI_API_KEY` (optional) — turns on AI titles and keywords for notes. **It sends note text to xAI** (`api.x.ai`): each time you save a note without a title, up to the first 1,000 characters of its text go out to extract keywords, and again to write a title if the text is longer than 80 characters. Tasks and reminders are not sent. Without the key, nothing is sent and notes work as normal.
 
 The container exits at start-up if a server variable is invalid.
@@ -130,7 +132,7 @@ A production server (`NODE_ENV` unset or `production`), and any built server wha
 
 **Upgrading:** set `CF_ACCESS_EMAIL` on the running container before you deploy this version; older versions ignore it. Without it the new container does not start, and with a wrong value every page answers 403.
 
-**The Access policy should allow only you**, for example an Allow policy that includes just your email address. Do not use a rule such as "Everyone" or a whole email domain. As a second line of defence, the server refuses a token for any other email address, and service tokens, which have none.
+**The Access policy should allow only you**, for example an Allow policy that includes just your email address. Do not use a rule such as "Everyone" or a whole email domain. As a second line of defence, the server refuses a token for any other email address, and service tokens, which have none. Only `/mcp` accepts service tokens, if you [turn it on](#agent-access-mcp).
 
 The server downloads the signing certificates from the team domain, so the container needs outbound HTTPS. It answers 403 to a missing or invalid token, or one for another email address, and 503 while it cannot load the certificates; the log gives the reason. If you are locked out by a wrong value, correct it and recreate the container.
 
@@ -142,6 +144,45 @@ Two things do not need a token at the container, though Cloudflare Access still 
 Push notifications arrive through the browser's push service, so they keep working when the Access session has expired. Opening one then leads to the sign-in page.
 
 The server also refuses state-changing requests and server function calls (`/_serverFn/`) that a browser sends from another site.
+
+### Agent access (MCP)
+
+AI agents can read your tasks, notes, reminders and tags through an [MCP](https://modelcontextprotocol.io) server at `/mcp`. It is off until you set `CF_ACCESS_MCP_AUD`, and this version has no tools that change data. What an agent reads goes to that agent's AI provider.
+
+`/mcp` needs an Access application of its own, so that an agent's token opens nothing else:
+
+1. Pass every [closed origin](#closed-origin) check first.
+2. In Zero Trust, create a second self-hosted application for the same host with the path `mcp`. Set its session to 15 minutes.
+3. Create one service token for each agent, with an expiry date. Add a policy to the new application with the action **Service Auth** that includes only these tokens, not "Any Access Service Token".
+4. Check that no policy of the main application has the action Service Auth or Bypass, or includes a service token or "Everyone".
+5. Set these on the container and recreate it:
+   - `CF_ACCESS_MCP_AUD` — the AUD tag of the new application. It must differ from `CF_ACCESS_AUD`, and needs the three variables above
+   - `CF_ACCESS_MCP_CLIENT_IDS` — the client IDs (not the secrets) of the service tokens, separated by commas, such as `0123abcd.access,4567cdef.access`. Without it, `/mcp` accepts only a token for `CF_ACCESS_EMAIL`
+   - `TZ` — your time zone. An unknown name counts as UTC, with a warning in the log
+
+Then connect an agent, such as Claude Code. The single quotes keep the secret out of your shell history and the settings file, so set both variables before you start Claude Code:
+
+```sh
+claude mcp add --transport http whatidid https://<host>/mcp \
+  --header 'CF-Access-Client-Id: ${CF_ACCESS_CLIENT_ID}' \
+  --header 'CF-Access-Client-Secret: ${CF_ACCESS_CLIENT_SECRET}'
+```
+
+All agents together can make 300 requests and 120 tool calls a minute, and 3 tool calls at once. A database query stops after 5 seconds. The log names the client ID of each request, and the tool and item's id of each call that runs or is refused for a limit, and never your text.
+
+**A note can trick an agent.** Text that you pasted from a web page can hold instructions. The server tells agents not to follow them, but that is no guarantee, so do not give an unattended agent other tools that can send data elsewhere, such as web, email or a shell.
+
+**To turn it off,** unset `CF_ACCESS_MCP_AUD` and recreate the container. To block one agent, disable its service token in Cloudflare or remove its client ID.
+
+`MCP_ALLOW_WRITES` is for tools that change data. This version has none, so it has no effect yet: leave it unset.
+
+In the dev server, `/mcp` is on and needs no sign-in, as long as the `CF_ACCESS_*` variables are unset:
+
+```sh
+claude mcp add --transport http whatidid-dev http://localhost:55001/mcp
+```
+
+A built server without Cloudflare Access never serves `/mcp`.
 
 ### Closed origin
 
@@ -195,24 +236,28 @@ To restore (steps 2 and 3 can run in that same container, with their command in 
 
 ## Environment Variables
 
-| Variable                | Used by         | Required | Description                                                         |
-| ----------------------- | --------------- | -------- | ------------------------------------------------------------------- |
-| `DATABASE_URL`          | Server, scripts | Yes      | PostgreSQL connection string                                        |
-| `VITE_APP_NAME`         | Client build    | Yes      | App name; the client throws without it                              |
-| `VITE_VAPID_PUBLIC_KEY` | Client build    | No       | Same value as `VAPID_PUBLIC_KEY`; the browser needs it to subscribe |
-| `VAPID_PUBLIC_KEY`      | Server          | No       | Web Push public key                                                 |
-| `VAPID_PRIVATE_KEY`     | Server          | No       | Web Push private key (or Docker secret `vapid_private_key`)         |
-| `VAPID_SUBJECT`         | Server          | No       | `mailto:` or `https:` contact for the push service                  |
-| `CF_ACCESS_TEAM_DOMAIN` | Server          | Prod     | Cloudflare Access team domain; set all three `CF_ACCESS_*` or none  |
-| `CF_ACCESS_AUD`         | Server          | Prod     | Application Audience tag of the Access application                  |
-| `CF_ACCESS_EMAIL`       | Server          | Prod     | The only email address the server accepts                           |
-| `ALLOW_UNAUTHENTICATED` | Server          | No       | `true` allows a production server with no `CF_ACCESS_*` set         |
-| `AI_PROVIDER`           | Server          | No       | `xai` (default and only value)                                      |
-| `AI_API_KEY`            | Server          | No       | xAI API key (or Docker secret `ai_api_key`)                         |
-| `NODE_ENV`              | Server          | No       | `development`, `production` (default) or `test`                     |
-| `PORT`                  | Server          | No       | Port of the built server, default 3000                              |
-| `HOST`                  | Server          | No       | Address the built server listens on, default all                    |
-| `ALLOW_DB_SEED`         | `db:seed`       | No       | `1` allows seeding a database whose name does not end in `_test`    |
+| Variable                   | Used by         | Required | Description                                                              |
+| -------------------------- | --------------- | -------- | ------------------------------------------------------------------------ |
+| `DATABASE_URL`             | Server, scripts | Yes      | PostgreSQL connection string                                             |
+| `VITE_APP_NAME`            | Client build    | Yes      | App name; the client throws without it                                   |
+| `VITE_VAPID_PUBLIC_KEY`    | Client build    | No       | Same value as `VAPID_PUBLIC_KEY`; the browser needs it to subscribe      |
+| `VAPID_PUBLIC_KEY`         | Server          | No       | Web Push public key                                                      |
+| `VAPID_PRIVATE_KEY`        | Server          | No       | Web Push private key (or Docker secret `vapid_private_key`)              |
+| `VAPID_SUBJECT`            | Server          | No       | `mailto:` or `https:` contact for the push service                       |
+| `CF_ACCESS_TEAM_DOMAIN`    | Server          | Prod     | Cloudflare Access team domain; set all three `CF_ACCESS_*` or none       |
+| `CF_ACCESS_AUD`            | Server          | Prod     | Application Audience tag of the Access application                       |
+| `CF_ACCESS_EMAIL`          | Server          | Prod     | The only email address the server accepts                                |
+| `ALLOW_UNAUTHENTICATED`    | Server          | No       | `true` allows a production server with no `CF_ACCESS_*` set              |
+| `CF_ACCESS_MCP_AUD`        | Server          | No       | Audience tag of the Access application for `/mcp`; turns agent access on |
+| `CF_ACCESS_MCP_CLIENT_IDS` | Server          | No       | Client IDs of the service tokens that `/mcp` accepts, comma-separated    |
+| `MCP_ALLOW_WRITES`         | Server          | No       | `true` or `false` (default); no effect yet                               |
+| `TZ`                       | Server          | No       | Time zone for agents, such as `Europe/London`; the image uses UTC        |
+| `AI_PROVIDER`              | Server          | No       | `xai` (default and only value)                                           |
+| `AI_API_KEY`               | Server          | No       | xAI API key (or Docker secret `ai_api_key`)                              |
+| `NODE_ENV`                 | Server          | No       | `development`, `production` (default) or `test`                          |
+| `PORT`                     | Server          | No       | Port of the built server, default 3000                                   |
+| `HOST`                     | Server          | No       | Address the built server listens on, default all                         |
+| `ALLOW_DB_SEED`            | `db:seed`       | No       | `1` allows seeding a database whose name does not end in `_test`         |
 
 "Prod" means required in production, unless `ALLOW_UNAUTHENTICATED=true`. An empty value counts as unset for the server variables. `VITE_*` values are fixed at build time.
 
@@ -231,7 +276,7 @@ Where local commands read them from (a variable already set in your shell always
 
 ```
 src/
-  features/{domain}/   # Feature modules (items, tasks, tags, notes, events, schedules, ai)
+  features/{domain}/   # Feature modules (items, tasks, tags, notes, events, schedules, ai, mcp)
   components/          # Shared UI components
   components/ui/       # Primitive UI components (button, drawer, input, etc.)
   routes/              # File-based routes (TanStack Router)
