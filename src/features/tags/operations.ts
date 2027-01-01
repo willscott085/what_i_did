@@ -1,14 +1,28 @@
-import { and, asc, desc, eq, ne } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, ne } from "drizzle-orm";
 import { tags } from "~/db/schema";
 import { DEFAULT_USER_ID } from "~/db/user";
-import type { Executor } from "~/features/items/server";
+import {
+  applyWindow,
+  type Executor,
+  type ListWindow,
+} from "~/features/items/server";
 
-export async function fetchTags(executor: Executor) {
-  return executor
+export async function fetchTags(
+  executor: Executor,
+  options: ListWindow & { activeOnly?: boolean } = {},
+) {
+  const query = executor
     .select()
     .from(tags)
-    .where(eq(tags.userId, DEFAULT_USER_ID))
-    .orderBy(desc(tags.updatedAt), asc(tags.id));
+    .where(
+      and(
+        eq(tags.userId, DEFAULT_USER_ID),
+        options.activeOnly ? isNull(tags.dateArchived) : undefined,
+      ),
+    )
+    .orderBy(desc(tags.updatedAt), asc(tags.id))
+    .$dynamic();
+  return applyWindow(query, options);
 }
 
 export async function createTag(
