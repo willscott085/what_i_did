@@ -22,7 +22,7 @@ async function send(path: string, init?: RequestInit) {
     new Request(`http://app.test${path}`, init),
   );
   expect(response.headers.get("content-security-policy")).toBe(
-    "frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+    "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; img-src 'self' data:",
   );
   expect(response.headers.get("x-content-type-options")).toBe("nosniff");
   expect(response.headers.get("referrer-policy")).toBe("same-origin");

@@ -1,5 +1,6 @@
 import { createRemoteJWKSet, errors, jwtVerify } from "jose";
 import type { JWTVerifyGetKey } from "jose";
+import { isBuilt } from "./built";
 import { serverEnv } from "./env.server";
 
 const CERTS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -7,10 +8,17 @@ const CERTS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 class CertsUnavailable extends Error {}
 
 const access = (() => {
-  const { CF_ACCESS_TEAM_DOMAIN, CF_ACCESS_AUD } = serverEnv;
-  if (!CF_ACCESS_TEAM_DOMAIN || !CF_ACCESS_AUD) {
+  const { CF_ACCESS_TEAM_DOMAIN, CF_ACCESS_AUD, CF_ACCESS_EMAIL } = serverEnv;
+  // The schema allows all three or none.
+  if (!CF_ACCESS_TEAM_DOMAIN || !CF_ACCESS_AUD || !CF_ACCESS_EMAIL) {
+    // A built server counts as production, whatever NODE_ENV says.
+    if (isBuilt && serverEnv.ALLOW_UNAUTHENTICATED !== "true") {
+      throw new Error(
+        "CF_ACCESS_TEAM_DOMAIN, CF_ACCESS_AUD and CF_ACCESS_EMAIL are required, unless ALLOW_UNAUTHENTICATED=true",
+      );
+    }
     console.warn(
-      "[access] WARNING: CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD are not set. " +
+      "[access] WARNING: the CF_ACCESS_* variables are not set. " +
         "Requests are not authenticated: anyone who can reach this server can read and change all data.",
     );
     return null;
@@ -39,7 +47,7 @@ const access = (() => {
   };
 
   console.info(`[access] Verifying Cloudflare Access tokens from ${issuer}`);
-  return { issuer, audience: CF_ACCESS_AUD, getKey };
+  return { issuer, audience: CF_ACCESS_AUD, email: CF_ACCESS_EMAIL, getKey };
 })();
 
 /**
@@ -53,13 +61,18 @@ export async function checkAccess(request: Request): Promise<Response | null> {
   if (!token) return refuse(403, "no Cloudflare Access token");
 
   try {
-    await jwtVerify(token, access.getKey, {
+    const { payload } = await jwtVerify(token, access.getKey, {
       issuer: access.issuer,
       audience: access.audience,
       algorithms: ["RS256"],
       requiredClaims: ["exp"],
       clockTolerance: 60,
     });
+    // Service tokens have no email, so they are refused too.
+    const { email } = payload;
+    if (typeof email !== "string" || email.toLowerCase() !== access.email) {
+      return refuse(403, "the token is not for CF_ACCESS_EMAIL");
+    }
     return null;
   } catch (err) {
     if (err instanceof CertsUnavailable) {

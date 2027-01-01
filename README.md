@@ -18,7 +18,7 @@ pnpm db:migrate   # needs DATABASE_URL in your shell
 pnpm dev
 ```
 
-The app runs at `http://localhost:55001` by default.
+The app runs at `http://localhost:55001` by default. Only this computer can reach it; to test on a phone, run `pnpm dev --host`. The dev server has no sign-in, so stop it afterwards.
 
 ### Database
 
@@ -52,6 +52,14 @@ pnpm build         # Production build and type check
 pnpm start         # Start the built server (no migrations; the Docker image runs boot.mjs)
 ```
 
+A built server does not start without the [Cloudflare Access](#cloudflare-access) variables. To run one locally without them, reachable only from this computer:
+
+```sh
+ALLOW_UNAUTHENTICATED=true HOST=127.0.0.1 pnpm start
+```
+
+Or set both variables in `.env`.
+
 The app ships a hand-rolled service worker at `public/sw.js` (copied to the Nitro output directory during build). It handles `push`, `notificationclick`, and skip-waiting for reload prompts. It does not precache assets.
 
 Reminder notifications are delivered at least once: failed sends are retried up to 5 times within a day, and a crash mid-send can produce a duplicate.
@@ -75,7 +83,7 @@ The app is a fully installable Progressive Web App:
 To test PWA behavior against a production build:
 
 ```sh
-pnpm build && pnpm start
+pnpm build && ALLOW_UNAUTHENTICATED=true HOST=127.0.0.1 pnpm start
 ```
 
 Then open in Chrome, check the Application tab in DevTools for the service worker and manifest.
@@ -99,27 +107,32 @@ The `/reminders` page surfaces a permission banner that walks users through gran
 
 ## Production Deployment
 
-> **The app has no login page.** It has one user and relies on Cloudflare Access to sign them in. Without the two `CF_ACCESS_*` variables below, anyone who can reach it can read, change and delete all data; then run it only on a private network (for example a VPN). Never expose it directly to the internet.
+> **The app has no login page.** It has one user and relies on Cloudflare Access to sign them in, so the server does not start without the three `CF_ACCESS_*` variables below. Never expose it directly to the internet, and check that the [origin is closed](#closed-origin).
 
 The image is published to GHCR by `.github/workflows/deploy.yml` on every push to `main`. The runtime container expects:
 
 - `DATABASE_URL` — required. Migrations are applied automatically on container start by `boot.mjs` (idempotent — drizzle tracks applied migrations via the `__drizzle_migrations` table).
 - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` — required for push notifications. The image build takes the public key as `VITE_VAPID_PUBLIC_KEY` from the `VAPID_PUBLIC_KEY` repository variable, and the deploy workflow fails if that is empty.
-- `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD` — see [Cloudflare Access](#cloudflare-access). Set both, or neither.
+- `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, `CF_ACCESS_EMAIL` — required. See [Cloudflare Access](#cloudflare-access).
 - `AI_API_KEY` (optional) — turns on AI titles and keywords for notes. **It sends note text to xAI** (`api.x.ai`): each time you save a note without a title, up to the first 1,000 characters of its text go out to extract keywords, and again to write a title if the text is longer than 80 characters. Tasks and reminders are not sent. Without the key, nothing is sent and notes work as normal.
 
 The container exits at start-up if a server variable is invalid.
 
 ### Cloudflare Access
 
-With both variables set, the server checks the `Cf-Access-Jwt-Assertion` token that Cloudflare Access adds to every request: signature, issuer, audience and expiry. This stops other containers on the same network from reaching your data. With neither set, the check is off and the log says so at start-up.
+The server checks the `Cf-Access-Jwt-Assertion` token that Cloudflare Access adds to every request: signature, issuer, audience, expiry and email address. This stops other containers on the same network from reaching your data.
 
 - `CF_ACCESS_TEAM_DOMAIN` — the team domain, such as `team.cloudflareaccess.com` (a leading `https://`, trailing slashes and capitals are ignored)
 - `CF_ACCESS_AUD` — the 64-character Application Audience (AUD) tag of the Access application
+- `CF_ACCESS_EMAIL` — your email address exactly as Access reports it: sign in, open `https://<host>/cdn-cgi/access/get-identity` and copy `email`. Capitals are ignored
 
-**The Access policy must allow only you**, for example an Allow policy that includes just your email address. The server accepts everyone the policy lets in, and they all see and edit the same data. Do not use a rule such as "Everyone" or a whole email domain.
+A production server (`NODE_ENV` unset or `production`), and any built server whatever `NODE_ENV` says, does not start unless all three are set. Setting one or two is always an error. `ALLOW_UNAUTHENTICATED=true` only permits all three to be unset: the check is then off, anyone who can reach the server can read, change and delete all data, and the log warns at each start. Do not use it on a deployed server. With the three set, the flag has no effect.
 
-The server downloads the signing certificates from the team domain, so the container needs outbound HTTPS. It answers 403 to a missing or invalid token and 503 while it cannot load the certificates; the log gives the reason. If you are locked out by a wrong value, correct it or unset both variables, and recreate the container.
+**Upgrading:** set `CF_ACCESS_EMAIL` on the running container before you deploy this version; older versions ignore it. Without it the new container does not start, and with a wrong value every page answers 403.
+
+**The Access policy should allow only you**, for example an Allow policy that includes just your email address. Do not use a rule such as "Everyone" or a whole email domain. As a second line of defence, the server refuses a token for any other email address, and service tokens, which have none.
+
+The server downloads the signing certificates from the team domain, so the container needs outbound HTTPS. It answers 403 to a missing or invalid token, or one for another email address, and 503 while it cannot load the certificates; the log gives the reason. If you are locked out by a wrong value, correct it and recreate the container.
 
 Two things do not need a token at the container, though Cloudflare Access still protects them from outside:
 
@@ -129,6 +142,17 @@ Two things do not need a token at the container, though Cloudflare Access still 
 Push notifications arrive through the browser's push service, so they keep working when the Access session has expired. Opening one then leads to the sign-in page.
 
 The server also refuses state-changing requests and server function calls (`/_serverFn/`) that a browser sends from another site.
+
+### Closed origin
+
+Cloudflare protects nothing that can be reached without it. Check this after setting up, and again after changing the network, from a device outside your home network, signed out:
+
+- On the host, `docker ps` shows no `0.0.0.0:` or `[::]:` port for the app or for Postgres. Other containers reach them over a Docker network.
+- Cloudflare Tunnel connects the app, so that no port is open at all. A proxied DNS record with a firewall that only admits Cloudflare's addresses is second best, as other Cloudflare customers share those addresses.
+- `/`, `/healthz`, `/version.json`, `/sw.js`, `/_serverFn/x` and `/mcp` are all refused or sent to sign-in by Cloudflare, and the host's own IP address does not answer.
+- The only Bypass is a separate Access application for the exact icon paths `apple-touch-icon.png`, `android-chrome-192x192.png` and `android-chrome-512x512.png`, which hold no data and are needed to install the app.
+- No other host name, tunnel route or proxy rule points to the container.
+- If the tunnel has "Protect with Access" on, it lists the AUD tag of every Access application for this host.
 
 ### Health and shutdown
 
@@ -179,15 +203,18 @@ To restore (steps 2 and 3 can run in that same container, with their command in 
 | `VAPID_PUBLIC_KEY`      | Server          | No       | Web Push public key                                                 |
 | `VAPID_PRIVATE_KEY`     | Server          | No       | Web Push private key (or Docker secret `vapid_private_key`)         |
 | `VAPID_SUBJECT`         | Server          | No       | `mailto:` or `https:` contact for the push service                  |
-| `CF_ACCESS_TEAM_DOMAIN` | Server          | No       | Cloudflare Access team domain; set together with `CF_ACCESS_AUD`    |
-| `CF_ACCESS_AUD`         | Server          | No       | Application Audience tag of the Access application                  |
+| `CF_ACCESS_TEAM_DOMAIN` | Server          | Prod     | Cloudflare Access team domain; set all three `CF_ACCESS_*` or none  |
+| `CF_ACCESS_AUD`         | Server          | Prod     | Application Audience tag of the Access application                  |
+| `CF_ACCESS_EMAIL`       | Server          | Prod     | The only email address the server accepts                           |
+| `ALLOW_UNAUTHENTICATED` | Server          | No       | `true` allows a production server with no `CF_ACCESS_*` set         |
 | `AI_PROVIDER`           | Server          | No       | `xai` (default and only value)                                      |
 | `AI_API_KEY`            | Server          | No       | xAI API key (or Docker secret `ai_api_key`)                         |
 | `NODE_ENV`              | Server          | No       | `development`, `production` (default) or `test`                     |
 | `PORT`                  | Server          | No       | Port of the built server, default 3000                              |
+| `HOST`                  | Server          | No       | Address the built server listens on, default all                    |
 | `ALLOW_DB_SEED`         | `db:seed`       | No       | `1` allows seeding a database whose name does not end in `_test`    |
 
-An empty value counts as unset for the server variables. `VITE_*` values are fixed at build time.
+"Prod" means required in production, unless `ALLOW_UNAUTHENTICATED=true`. An empty value counts as unset for the server variables. `VITE_*` values are fixed at build time.
 
 Where local commands read them from (a variable already set in your shell always wins):
 

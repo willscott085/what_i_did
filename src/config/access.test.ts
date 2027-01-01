@@ -5,6 +5,7 @@ import type { CryptoKey } from "jose";
 const TEAM = "team.cloudflareaccess.com";
 const ISSUER = `https://${TEAM}`;
 const AUD = "a".repeat(64);
+const EMAIL = "owner@example.com";
 const now = () => Math.floor(Date.now() / 1000);
 
 let key: CryptoKey;
@@ -39,13 +40,15 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.doUnmock("./built");
 });
 
 /** The config is read on import, so each case loads its own copy. */
-async function load(domain = TEAM, aud = AUD) {
+async function load(domain = TEAM, aud = AUD, email = EMAIL) {
   vi.resetModules();
   vi.stubEnv("CF_ACCESS_TEAM_DOMAIN", domain);
   vi.stubEnv("CF_ACCESS_AUD", aud);
+  vi.stubEnv("CF_ACCESS_EMAIL", email);
   return (await import("./access")).checkAccess;
 }
 
@@ -60,10 +63,13 @@ function sign(
   { iss = ISSUER, aud = AUD, exp = now() + 300 }: Claims = {},
   kid: string | null = "k1",
   signingKey = key,
+  claims: Record<string, string> = { email: EMAIL },
 ) {
-  const jwt = new SignJWT({}).setIssuer(iss).setAudience(aud);
+  const jwt = new SignJWT(claims).setIssuer(iss).setAudience(aud);
   if (exp !== null) jwt.setExpirationTime(exp);
-  return jwt.setProtectedHeader({ alg: "RS256", ...(kid !== null && { kid }) }).sign(signingKey);
+  return jwt
+    .setProtectedHeader({ alg: "RS256", ...(kid !== null && { kid }) })
+    .sign(signingKey);
 }
 
 it("accepts a valid token, using the team's certs URL", async () => {
@@ -85,7 +91,7 @@ it.each<[string, () => string | undefined | Promise<string>]>([
   [
     "alg none",
     () =>
-      new UnsecuredJWT({})
+      new UnsecuredJWT({ email: EMAIL })
         .setIssuer(ISSUER)
         .setAudience(AUD)
         .setExpirationTime("5m")
@@ -94,7 +100,7 @@ it.each<[string, () => string | undefined | Promise<string>]>([
   [
     "alg HS256",
     () =>
-      new SignJWT({})
+      new SignJWT({ email: EMAIL })
         .setProtectedHeader({ alg: "HS256", kid: "k1" })
         .setIssuer(ISSUER)
         .setAudience(AUD)
@@ -111,6 +117,25 @@ it.each<[string, () => string | undefined | Promise<string>]>([
   expect(res?.headers.get("cache-control")).toBe("no-store");
 });
 
+it.each<[string, Record<string, string>]>([
+  ["another email", { email: "someone@example.com" }],
+  ["no email", {}],
+  ["a service token", { common_name: "abc123.access" }],
+])("refuses with 403: %s", async (_name, claims) => {
+  const checkAccess = await load();
+
+  const res = await checkAccess(request(await sign({}, "k1", key, claims)));
+
+  expect(res?.status).toBe(403);
+});
+
+it("ignores the case of the token's email", async () => {
+  const checkAccess = await load();
+  const token = await sign({}, "k1", key, { email: "Owner@Example.com" });
+
+  expect(await checkAccess(request(token))).toBeNull();
+});
+
 it.each<[string, () => Promise<Response>]>([
   ["the fetch fails", () => Promise.reject(new TypeError("fetch failed"))],
   ["they answer 500", async () => new Response("", { status: 500 })],
@@ -123,8 +148,8 @@ it.each<[string, () => Promise<Response>]>([
   expect((await checkAccess(request(await sign())))?.status).toBe(503);
 });
 
-it("lets everything through, with a warning, when both are unset", async () => {
-  const checkAccess = await load("", "");
+it("lets everything through, with a warning, when all are unset", async () => {
+  const checkAccess = await load("", "", "");
 
   expect(await checkAccess(request())).toBeNull();
   expect(await checkAccess(request("nonsense"))).toBeNull();
@@ -137,4 +162,28 @@ it.each([
   ["", AUD],
 ])("refuses to start with only one set (%j, %j)", async (domain, aud) => {
   await expect(load(domain, aud)).rejects.toThrow("Required when");
+});
+
+/** As in the output of `vite build`, with a NODE_ENV that does not say so. */
+function loadBuilt(allow: string) {
+  vi.doMock("./built", () => ({ isBuilt: true }));
+  vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("ALLOW_UNAUTHENTICATED", allow);
+  return load("", "", "");
+}
+
+it.each(["", "false"])(
+  "a built server without Access refuses to load (flag %j)",
+  async (allow) => {
+    await expect(loadBuilt(allow)).rejects.toThrow(
+      "unless ALLOW_UNAUTHENTICATED=true",
+    );
+  },
+);
+
+it("a built server loads without Access, with a warning, if allowed", async () => {
+  const checkAccess = await loadBuilt("true");
+
+  expect(await checkAccess(request())).toBeNull();
+  expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("WARNING"));
 });

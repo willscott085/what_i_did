@@ -1,9 +1,37 @@
+import { createContext, useContext, type ComponentProps } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 interface MarkdownProps {
   children: string;
   className?: string;
+}
+
+const InLink = createContext(false);
+
+function MarkdownLink({ children, ...props }: ComponentProps<"a">) {
+  return (
+    <a
+      {...props}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-primary/70 hover:text-primary hover:underline"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <InLink value={true}>{children}</InLink>
+    </a>
+  );
+}
+
+/**
+ * An image is shown as a link: loading it would tell its server that the text
+ * was opened, and whatever its address holds.
+ */
+function ImageAsLink({ src, alt }: { src?: string; alt?: string }) {
+  // A link cannot hold another.
+  const inLink = useContext(InLink);
+  if (inLink || !src) return <span>{alt || src}</span>;
+  return <MarkdownLink href={src}>{alt || src}</MarkdownLink>;
 }
 
 export function Markdown({ children, className }: MarkdownProps) {
@@ -14,19 +42,18 @@ export function Markdown({ children, className }: MarkdownProps) {
         components={{
           a: ({ href, children, node: _, ...props }) =>
             href ? (
-              <a
-                {...props}
-                href={href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-primary/70 hover:text-primary hover:underline"
-                onClick={(e) => e.stopPropagation()}
-              >
+              <MarkdownLink {...props} href={href}>
                 {children}
-              </a>
+              </MarkdownLink>
             ) : (
               <span>{children}</span>
             ),
+          img: ({ src, alt }) => (
+            <ImageAsLink
+              src={typeof src === "string" ? src : undefined}
+              alt={alt}
+            />
+          ),
           p: ({ children }) => (
             <p className="my-1 first:mt-0 last:mb-0">{children}</p>
           ),
