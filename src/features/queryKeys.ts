@@ -1,3 +1,4 @@
+import { agentActivityQueryKeys } from "~/features/agent-activity/consts";
 import { notesQueryKeys } from "~/features/notes/consts";
 import { schedulesQueryKeys } from "~/features/schedules/consts";
 import { tasksQueryKeys } from "~/features/tasks/consts";
@@ -17,4 +18,5 @@ export const TIME_SENSITIVE_QUERY_KEYS = [
   tasksQueryKeys.all,
   notesQueryKeys.all,
   schedulesQueryKeys.all,
+  agentActivityQueryKeys.all,
 ] as const;

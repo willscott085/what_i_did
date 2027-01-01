@@ -30,6 +30,8 @@ await db.delete(schema.itemMetadata);
 await db.delete(schema.itemTags);
 await db.delete(schema.items);
 await db.delete(schema.tags);
+// It describes the rows that are gone now.
+await db.delete(schema.agentCalls);
 
 // Seed sample tasks
 const formatDate = (d: Date) =>

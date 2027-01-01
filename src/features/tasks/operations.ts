@@ -6,7 +6,6 @@ import {
   isNotNull,
   isNull,
   lte,
-  notInArray,
   or,
   sql,
 } from "drizzle-orm";
@@ -14,7 +13,6 @@ import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import { items, itemTags, tags } from "~/db/schema";
 import { DEFAULT_USER_ID } from "~/db/user";
 import {
-  addTags,
   checkContentLength,
   completedOnDate,
   contentColumn,
@@ -22,6 +20,7 @@ import {
   itemColumns,
   lastSortKey,
   reorderItems,
+  setTags,
   applyWindow,
   type Executor,
   type ListWindow,
@@ -51,7 +50,7 @@ export function toTask(row: Record<string, unknown>): Task {
 }
 
 /** For reads that want less than the whole list. */
-type ListOptions = ListWindow & {
+export type ListOptions = ListWindow & {
   openOnly?: boolean;
   /** Cut the content to this many characters. */
   contentMax?: number;
@@ -138,15 +137,7 @@ export async function updateTask(
       )
       .returning();
 
-    if (itemResult && tagIds !== undefined) {
-      // Tags that stay keep their row, which holds the task's place there.
-      await tx
-        .delete(itemTags)
-        .where(
-          and(eq(itemTags.itemId, id), notInArray(itemTags.tagId, tagIds)),
-        );
-      await addTags(tx, id, tagIds);
-    }
+    if (itemResult && tagIds !== undefined) await setTags(tx, id, tagIds);
 
     return itemResult;
   });

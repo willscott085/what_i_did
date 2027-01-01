@@ -1254,10 +1254,10 @@ Reads return `today`, `timeZone` and ids. Lists return at most 50 entries, with 
 | `list_reminders`   | `page?`                                                                                                           | Active and snoozed, next first                                                                         |
 | `list_tags`        | `includeArchived?`, `page?`                                                                                       |                                                                                                        |
 | `search_items`     | `query`, `type?` (`task`, `note`, `event`), `page?`                                                               | Title, content and note keywords                                                                       |
-| `get_item`         | `id`, `offset?`                                                                                                   | Any type, with tags, subtasks, reminders and `dateUpdated`. Up to 50,000 characters, then `nextOffset` |
+| `get_item`         | `id`, `offset?`, `partToken?`                                                                                                   | Any type, with tags, subtasks, reminders and `dateUpdated`. Up to 50,000 characters, then `nextOffset` |
 | `create_task`      | `title`, `content?`, `date?` (none means Backlog), `tagIds?`, `parentTaskId?`                                     | The parent must be a top-level task                                                                    |
 | `create_note`      | `content`, `title?`, `date?`, `tagIds?`                                                                           |                                                                                                        |
-| `update_item`      | `id`, `title?`, `content?`, `baseUpdated?`, `appendContent?`, `date?`, `completed?`, `tagIds?`                    | Null clears `content` (not for notes) or `date`. `tagIds` replaces the list                            |
+| `update_item`      | `id`, `title?`, `content?`, `contentVersion?`, `appendContent?`, `date?`, `completed?`, `tagIds?`                    | Null clears `content` (not for notes) or `date`. `tagIds` replaces the list                            |
 | `delete_item`      | `id`                                                                                                              | A task with its subtasks, or a note, as in the UI                                                      |
 | `reorder_items`    | `view` (`day`, `backlog`, `tag`, `notes`), `date?`, `tagId?`, `ids`                                               | Needs every open id of that list, since all its keys are written again                                 |
 | `create_reminder`  | `itemId?` or `title?`, `content?`, `tagIds?`; `remindAt`, `repeat?`, `createTask?`                                | On an existing item, or stand-alone                                                                    |
@@ -1270,7 +1270,7 @@ Reads return `today`, `timeZone` and ids. Lists return at most 50 entries, with 
 | `delete_tag`       | `id`                                                                                                              | Items stay                                                                                             |
 
 - The app's own limits apply (notes 500,000 characters, other text 1,000). `tagIds` holds at most 20 ids, and unknown ids get a clear error
-- `content` needs `baseUpdated`, the `dateUpdated` that the agent last read, and is refused if the item has changed since. This stops an agent from writing over an edit that it has not seen
+- `content` needs `contentVersion`, a hash of the stored content, and is refused if that has changed. Only the last part of `get_item` and a write that sent all of the content give it, and each later part needs the token of the one before. This stops an agent from replacing text that has changed since it read it. Appends, deletes and other fields have no such check, only undo
 - `completed: true` on a completed task keeps its first time. A new `date` for a completed task follows the rule in `useMoveTaskToDate` (noon on that day, or open again if it is in the future). Subtasks get no `date`
 - `remindAt` is a time in the server's zone such as `2027-03-01T09:00`, or one with an offset. It must be in the future, as the scheduler fires a past one at once. `repeat` is an RRULE checked by `rruleString`
 - Input schemas are strict, flat objects, with cross-field rules checked in the tool, because some clients refuse a top-level `anyOf`
@@ -1279,7 +1279,7 @@ Reads return `today`, `timeZone` and ids. Lists return at most 50 entries, with 
 
 **1. A journal written by the database.** Triggers on `items`, `item_tags`, `item_metadata`, `tags`, `schedules` and `schedule_history` copy each changed row, but only while `NULLIF(current_setting('app.agent_call', true), '')` is not null: on a used connection the setting is `''`, not null. Deletes that cascade are caught too, and a tool cannot forget to record something. If the journal cannot be written, the change fails as well.
 
-- `agent_calls`: id, tool, actor (the service token's client ID, `user` or `owner`), date, size, and the call that undid it. `agent_changes`: order, call id, table, operation, row key, old and new values as `jsonb` (for an update, only the columns that changed)
+- `agent_calls`: id, tool, actor (the service token's client ID, `user` or `owner`), date, size, and for an undo the calls that it undid (`fetchUndoneBy()` turns that around, so that undoing an undo needs no extra bookkeeping). `agent_changes`: order, call id, table, operation, row key, old and new values as `jsonb` (for an update, only the columns that changed)
 - All write tools go through one wrapper, `agentWrite()`. In one transaction it takes an advisory lock (one agent write at a time), inserts the call, runs `set_config('app.agent_call', id, true)`, and passes that transaction to the tool. The setting ends with the transaction, so the owner's own writes on the same connection are never recorded (test this on one connection, before and after an agent write)
 - `notification_deliveries` is left out: it is a sending log, and restoring it could send old notifications
 
@@ -1287,17 +1287,17 @@ Reads return `today`, `timeZone` and ids. Lists return at most 50 entries, with 
 
 - **Net effect** — undo works out each row's state before the first and after the last selected change, then applies the difference in one transaction: all of it or none
 - **Order** — cascades are recorded parent first and can cross tables, so replaying them backwards breaks foreign keys. The migration makes the foreign keys `DEFERRABLE INITIALLY IMMEDIATE`, and only undo defers them. A prototype on PGlite with a parent, subtask, tag, reminder and history restored identical rows, also after undoing the undo
-- **Conflicts** — undo stops and lists the rows if a changed column no longer has the value the agent left, or if a row to be removed has gained a tag, subtask or reminder. `date_updated` and `sort_order` do not count, as they change by themselves. The owner can then choose "Undo anyway"
+- **Conflicts** — undo stops and lists the rows if a changed column no longer has the value the agent left, or if a row to be removed has gained a tag, subtask or reminder. `date_updated` and `sort_order` do not count, as they change by themselves, and a newer `sort_order` is kept unless the date goes back too. The owner can then choose "Undo anyway". Two more conflicts: something else changed the row between two of the selected calls, and a tag of a restored item has been deleted ("Undo anyway" restores the item without it). A tag link whose item is gone is a conflict too, and stays gone
 - **Undo can be undone** — it is itself a recorded call with the actor `owner`, so "Undo anyway" loses nothing either
-- **What cannot be restored** — if a tag's name was used again, or the item that a row belongs to is gone, undo says so and changes nothing, also with "Undo anyway"
+- **What cannot be restored** — if a tag's name was used again, or what a row other than a tag link belongs to is gone, undo says so and changes nothing, also with "Undo anyway"
 - **Sort keys** — they come back as they were. They are not unique, and lists break ties by id
-- **Roll-forward** — an overdue task that moved to today after an agent changed its date is reported as a conflict. After an undo it rolls forward again on the next visit
+- **Roll-forward** — an overdue task that moved to today after an agent changed its date is not a conflict: it is open, its date is later, and `date_updated` is what the agent left. After an undo it rolls forward again on the next visit
 - **Reminders do not fire late** — a restored reminder whose time has passed moves to its next time if it repeats, and is dismissed if it does not. The result lists these. Tasks that a reminder has already created stay, and are listed too (from `schedule_history`)
 
 **3. Limits that survive a restart**, counted from the two tables inside the same lock: 60 calls a minute, 1,000 a day, 50 deleted items, tags and reminders an hour (cascades included), and 500 MB of journal (the owner can free space with a confirmed "Delete history older than…" action on the activity page, which agents cannot reach). Above a limit the call is rolled back with a clear error, and the owner gets one push notification an hour at most, without any content. Undo does not count. Two more limits:
 
 - All calls, reads too: 120 a minute, in memory. The activity page shows each client's last read and its number of reads since the start, since a journal of changes does not show reading
-- No agent write may make a reminder active and repeating, by creating or updating it, while 50 already are, since each can create a task a day
+- No agent write may make a reminder active and repeating, by creating or updating it, while 50 already are, since each can create a task a day. Snoozed ones count, as they become active again
 
 **4. Backups as the last resort.** The journal is in the same database, so it does not help if that is lost. `scripts/db-backup.sh` exists, and has to run every day.
 
@@ -1346,20 +1346,27 @@ Each step is safe to deploy on its own, as long as the owner does the roll-out p
 
 **14.5: Journal and undo (no tool uses it yet)**
 
-- [ ] A custom migration: both tables, the trigger function and triggers, and the deferrable foreign keys
-- [ ] `src/features/agent-activity/`: `agentWrite()`, limits, clean-up, and `undoCalls(ids, { force })`. Undo locks the rows that it checks, and uses only columns that exist in both the journal and the table, so that it works after a later migration
-- [ ] Tests, run through `agentWrite()` with plain SQL: undo and undo of the undo give back identical tables after cascaded deletes, several calls on one row, and a tag deleted while in use; each kind of conflict; a past reminder; each limit, also after a restart; a journal failure stops the write; the owner's writes leave no journal rows
+- [x] A custom migration: both tables, the trigger function and triggers, and the deferrable foreign keys
+- [x] `src/features/agent-activity/`: `agentWrite()`, limits, clean-up, and `undoCalls(ids, { force })`. Undo locks the rows that it checks, and uses only columns that exist in both the journal and the table, so that it works after a later migration
+- [x] Tests, run through `agentWrite()` with plain SQL: undo and undo of the undo give back identical tables after cascaded deletes, several calls on one row, and a tag deleted while in use; each kind of conflict; a past reminder; each limit, also after a restart; a journal failure stops the write; the owner's writes leave no journal rows
 
 **14.6: Agent activity page**
 
-- [ ] `src/routes/_app/agents.tsx`, linked from the foot of the Tags page so that phones reach it too, with a confirmation that shows what will change
-- [ ] Tests: server function tests, and an E2E test that undoes a call after a conflict
+- [x] `src/routes/_app/agents.tsx`, linked from the foot of the Tags page so that phones reach it too, with a confirmation that shows what will change
+- [x] Tests: server function tests, and an E2E test that undoes a call after a conflict
 
 **14.7: Write tools**
 
-- [ ] `src/features/mcp/write-tools.ts`, one PR for items and one for reminders and tags
-- [ ] A test that loops over all registered tools: each one without `readOnlyHint` must have a case, and undoing that case must give back identical tables. So a new tool cannot skip the journal
-- [ ] Tests: rows equal to those the UI creates, a stale `baseUpdated`, two appends at once keep both, daylight saving for `remindAt`, strict inputs, no write tool without `MCP_ALLOW_WRITES`, and no call to the AI provider
+- [x] `src/features/mcp/write-tools.ts`, for items, reminders and tags, in one branch. Where the table above left room, the stricter reading:
+  - An event gets no `date`. `delete_reminder` leaves its item, so `delete_item` deletes an event once it has no active or snoozed reminder
+  - `title: null` is only for notes
+  - A dismissed or completed reminder can only be deleted, or started again with a new `remindAt`
+  - `color` takes a hex value or a colour name, since the app puts it in a `style` attribute
+  - `reorder_items` for today takes the overdue tasks too, but they stay last: a write does not roll tasks forward either, since the server's zone may not be the owner's
+  - `completed: true` on an open task is always now, also with a past `date` in the same call
+  - `update_item` refuses a stale `contentVersion` also without `content`
+- [x] A test that loops over all registered tools: each one without `readOnlyHint` must have a case, and undoing that case must give back identical tables. So a new tool cannot skip the journal
+- [x] Tests: rows equal to those the UI creates, a stale `contentVersion`, two appends at once keep both, daylight saving for `remindAt`, strict inputs, no write tool without `MCP_ALLOW_WRITES`, and no call to the AI provider
 
 **14.8: Allow writes (owner, no code)**
 

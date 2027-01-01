@@ -131,6 +131,13 @@ function Tags() {
           </div>
         )}
       </section>
+
+      <Link
+        to="/agents"
+        className="text-muted-foreground hover:text-foreground mt-10 self-start text-sm underline lg:pl-8"
+      >
+        Agent activity
+      </Link>
     </div>
   );
 }

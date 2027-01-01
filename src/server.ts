@@ -5,9 +5,13 @@ import { isBuilt } from "~/config/built";
 import { registerShutdown, trackRequest } from "~/config/shutdown";
 import { isRefusedCrossOrigin } from "~/config/same-origin";
 import { withSecurityHeaders } from "~/config/security-headers";
+import { cleanUpHistory } from "~/features/agent-activity/history";
 import { bootScheduler } from "~/features/schedules/start-scheduler";
 
-if (process.env.NODE_ENV !== "test") bootScheduler();
+if (process.env.NODE_ENV !== "test") {
+  bootScheduler();
+  void cleanUpHistory();
+}
 // In development the dev server owns the process.
 if (isBuilt) registerShutdown();
 

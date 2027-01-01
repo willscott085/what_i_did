@@ -1,4 +1,13 @@
-import { and, asc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNull,
+  lt,
+  notInArray,
+  sql,
+} from "drizzle-orm";
 import type { PgSelect } from "drizzle-orm/pg-core";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import type { db } from "~/db";
@@ -132,6 +141,20 @@ export async function addTags(
       }),
     )
     .onConflictDoNothing();
+}
+
+/** Replace an item's tags. One that stays keeps its row, and so its place. */
+export async function setTags(
+  tx: Transaction,
+  itemId: string,
+  tagIds: string[],
+) {
+  await tx
+    .delete(itemTags)
+    .where(
+      and(eq(itemTags.itemId, itemId), notInArray(itemTags.tagId, tagIds)),
+    );
+  await addTags(tx, itemId, tagIds);
 }
 
 /** Insert an item with its tags, last in the list for its date. */

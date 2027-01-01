@@ -6,6 +6,7 @@ import {
   checkContentLength,
   insertItem,
   reorderItems,
+  setTags,
   type Executor,
 } from "~/features/items/server";
 import { TagSummary } from "~/features/items/types";
@@ -210,15 +211,7 @@ export async function updateNote(
       )
       .returning();
 
-    if (noteResult && tagIds !== undefined) {
-      await tx.delete(itemTags).where(eq(itemTags.itemId, id));
-
-      if (tagIds.length > 0) {
-        await tx
-          .insert(itemTags)
-          .values(tagIds.map((tagId) => ({ itemId: id, tagId })));
-      }
-    }
+    if (noteResult && tagIds !== undefined) await setTags(tx, id, tagIds);
 
     return noteResult;
   });

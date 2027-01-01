@@ -3,7 +3,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import { describe, expect, it } from "vitest";
-import snapshot from "../../drizzle/meta/0012_snapshot.json";
+import snapshot from "../../drizzle/meta/0015_snapshot.json";
 import journal from "../../drizzle/meta/_journal.json";
 
 // Already released with timestamps older than their predecessor. Repaired by
@@ -37,7 +37,9 @@ async function deploy(releases: number[], db = new PGlite(), latest = 0) {
 
 async function repairedObjects(db: PGlite) {
   const foreignKeys = await db.query<{ name: string; definition: string }>(
-    `SELECT conname AS name, pg_get_constraintdef(oid) AS definition
+    // 0015 makes the key deferrable, which is no part of the repair.
+    `SELECT conname AS name,
+       replace(pg_get_constraintdef(oid), ' DEFERRABLE', '') AS definition
      FROM pg_constraint WHERE conrelid = 'items'::regclass AND contype = 'f'`,
   );
   const indexes = await db.query<{ indexname: string }>(
@@ -520,5 +522,51 @@ describe("0011 indexes, checks and sort keys", () => {
     ).toEqual([
       { item_id: "itm", tag_id: "b" },
     ]);
+  });
+});
+
+describe("0015 agent journal", () => {
+  it("leaves existing rows unchanged, and records nothing", async () => {
+    const before = await deploy([
+      journal.entries.findIndex((entry) => entry.tag === "0015_agent_journal"),
+    ]);
+    await before.db.exec(`
+      INSERT INTO items (id, type, title, parent_item_id, user_id, date_created, date_updated)
+      VALUES ('parent', 'task', 't', NULL, '1', 'd', 'd'),
+             ('child', 'task', 't', 'parent', '1', 'd', 'd');
+      INSERT INTO tags (id, name, user_id, date_created, updated_at)
+      VALUES ('tag', 'work', '1', 'd', 'd');
+      INSERT INTO item_tags VALUES ('parent', 'tag');
+      INSERT INTO item_metadata (item_id, keywords) VALUES ('parent', 'k');
+      INSERT INTO schedules (id, item_id, reminder_time, date_created, date_updated)
+      VALUES ('sch', 'parent', '2026-01-05T09:00:00.000Z', 'd', 'd');
+      INSERT INTO schedule_history (id, schedule_id, fired_at, action, created_item_id)
+      VALUES ('shx', 'sch', 'd', 'task_created', 'child');
+    `);
+    const rows = async (db: PGlite) => {
+      const tables: Record<string, unknown[]> = {};
+      for (const table of [
+        "items",
+        "tags",
+        "item_tags",
+        "item_metadata",
+        "schedules",
+        "schedule_history",
+      ]) {
+        // `xmin` changes if a row is written, even with the same values.
+        tables[table] = (
+          await db.query(`SELECT xmin::text, * FROM ${table} ORDER BY 2, 3`)
+        ).rows;
+      }
+      return tables;
+    };
+    const stored = await rows(before.db);
+
+    const { db } = await deploy([total], before.db, before.latest);
+
+    expect(await rows(db)).toEqual(stored);
+    for (const table of ["agent_calls", "agent_changes"]) {
+      expect((await db.query(`SELECT * FROM ${table}`)).rows).toEqual([]);
+    }
   });
 });

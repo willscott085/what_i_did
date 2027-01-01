@@ -31,7 +31,7 @@ export function setRequestTimeZone(value: string | null) {
 export async function resetDb() {
   timeZoneCookie = null;
   await db.execute(
-    sql`TRUNCATE ${schema.items}, ${schema.tags}, ${schema.pushSubscriptions} CASCADE`,
+    sql`TRUNCATE ${schema.items}, ${schema.tags}, ${schema.pushSubscriptions}, ${schema.agentCalls} CASCADE`,
   );
 }
 

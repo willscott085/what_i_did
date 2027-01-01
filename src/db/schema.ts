@@ -4,10 +4,12 @@ import {
   foreignKey,
   primaryKey,
   customType,
+  bigint,
   boolean,
   check,
   index,
   integer,
+  jsonb,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
@@ -43,6 +45,13 @@ const isDatetime = (column: AnyPgColumn) =>
 // =====================
 // Table Declarations
 // =====================
+
+// Drizzle cannot express two things that migration 0015 adds to `tags`,
+// `items`, `itemTags`, `itemMetadata`, `schedules` and `scheduleHistory`, and
+// that undo needs. A new table that agents can change needs both, and a place
+// in `JOURNALED` in `src/features/agent-activity/undo.ts`:
+// - a trigger that runs `agent_journal()`
+// - foreign keys that are DEFERRABLE INITIALLY IMMEDIATE
 
 // --- Tags ---
 
@@ -233,6 +242,56 @@ export const pushSubscriptions = pgTable(
       t.endpoint,
     ),
   }),
+);
+
+// --- Agent Calls (journal: one row for each write by an agent, or undo) ---
+
+export const agentCalls = pgTable(
+  "agent_calls",
+  {
+    id: text("id").primaryKey(),
+    /** Order of the calls. Dates can be equal. */
+    position: bigint("position", { mode: "number" })
+      .notNull()
+      .generatedAlwaysAsIdentity(),
+    userId: text("user_id").notNull(),
+    tool: text("tool").notNull(),
+    /** A service token's client ID, `user` (signed in) or `owner` (undo). */
+    actor: text("actor").notNull(),
+    date: text("date").notNull(),
+    /** Roughly the bytes that its changes take. */
+    size: integer("size").notNull().default(0),
+    /** For an undo, the ids of the calls that it undid. */
+    undoes: text("undoes").array(),
+  },
+  (table) => [index("agent_calls_user_date_idx").on(table.userId, table.date)],
+);
+
+// --- Agent Changes (journal: written by the trigger `agent_journal`) ---
+
+export const agentChanges = pgTable(
+  "agent_changes",
+  {
+    id: bigint("id", { mode: "number" })
+      .primaryKey()
+      .generatedAlwaysAsIdentity(),
+    callId: text("call_id")
+      .notNull()
+      .references(() => agentCalls.id, { onDelete: "cascade" }),
+    tableName: text("table_name").notNull(),
+    operation: text("operation").notNull(), // 'insert' | 'update' | 'delete'
+    rowKey: jsonb("row_key").$type<Record<string, unknown>>().notNull(),
+    /** The whole row, or for an update only the columns that changed. */
+    oldValues: jsonb("old_values").$type<Record<string, unknown>>(),
+    newValues: jsonb("new_values").$type<Record<string, unknown>>(),
+  },
+  (table) => [
+    index("agent_changes_call_idx").on(table.callId),
+    check(
+      "agent_changes_operation_check",
+      sql`${table.operation} IN ('insert', 'update', 'delete')`,
+    ),
+  ],
 );
 
 // =====================

@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
+import { Route as AppAgentsRouteImport } from './routes/_app/agents'
 import { Route as AppBacklogRouteImport } from './routes/_app/backlog'
 import { Route as AppNotesRouteImport } from './routes/_app/notes'
 import { Route as AppRemindersRouteImport } from './routes/_app/reminders'
@@ -25,6 +26,11 @@ const AppRoute = AppRouteImport.update({
 const AppIndexRoute = AppIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppAgentsRoute = AppAgentsRouteImport.update({
+  id: '/agents',
+  path: '/agents',
   getParentRoute: () => AppRoute,
 } as any)
 const AppBacklogRoute = AppBacklogRouteImport.update({
@@ -60,6 +66,7 @@ const AppTagTagIdRoute = AppTagTagIdRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
+  '/agents': typeof AppAgentsRoute
   '/backlog': typeof AppBacklogRoute
   '/notes': typeof AppNotesRoute
   '/reminders': typeof AppRemindersRoute
@@ -68,6 +75,7 @@ export interface FileRoutesByFullPath {
   '/tag/$tagId': typeof AppTagTagIdRoute
 }
 export interface FileRoutesByTo {
+  '/agents': typeof AppAgentsRoute
   '/backlog': typeof AppBacklogRoute
   '/notes': typeof AppNotesRoute
   '/reminders': typeof AppRemindersRoute
@@ -79,6 +87,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
+  '/_app/agents': typeof AppAgentsRoute
   '/_app/backlog': typeof AppBacklogRoute
   '/_app/notes': typeof AppNotesRoute
   '/_app/reminders': typeof AppRemindersRoute
@@ -91,6 +100,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/agents'
     | '/backlog'
     | '/notes'
     | '/reminders'
@@ -99,6 +109,7 @@ export interface FileRouteTypes {
     | '/tag/$tagId'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/agents'
     | '/backlog'
     | '/notes'
     | '/reminders'
@@ -109,6 +120,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/_app'
+    | '/_app/agents'
     | '/_app/backlog'
     | '/_app/notes'
     | '/_app/reminders'
@@ -136,6 +148,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof AppIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/agents': {
+      id: '/_app/agents'
+      path: '/agents'
+      fullPath: '/agents'
+      preLoaderRoute: typeof AppAgentsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/backlog': {
@@ -184,6 +203,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AppRouteChildren {
+  AppAgentsRoute: typeof AppAgentsRoute
   AppBacklogRoute: typeof AppBacklogRoute
   AppNotesRoute: typeof AppNotesRoute
   AppRemindersRoute: typeof AppRemindersRoute
@@ -194,6 +214,7 @@ interface AppRouteChildren {
 }
 
 const AppRouteChildren: AppRouteChildren = {
+  AppAgentsRoute: AppAgentsRoute,
   AppBacklogRoute: AppBacklogRoute,
   AppNotesRoute: AppNotesRoute,
   AppRemindersRoute: AppRemindersRoute,
