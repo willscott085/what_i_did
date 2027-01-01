@@ -12,7 +12,10 @@ import {
   tags,
 } from "~/db/schema";
 import { DEFAULT_USER_ID } from "~/db/user";
-import { db, resetDb } from "~/tests/server-harness";
+import { db, loadServerFns, resetDb } from "~/tests/server-harness";
+import type * as ScheduleServer from "~/features/schedules/server";
+import type * as TagServer from "~/features/tags/server";
+import type * as TaskServer from "~/features/tasks/server";
 import server from "~/server";
 
 vi.mock("~/db", () => import("~/tests/server-harness"));
@@ -21,6 +24,16 @@ vi.mock("@tanstack/react-start/server-entry", () => ({
   createServerEntry: <T>(entry: T) => entry,
 }));
 vi.mock("~/config/health", () => ({}));
+
+const { fetchSchedules } = await loadServerFns<typeof ScheduleServer>(
+  "~/features/schedules/server",
+);
+const { fetchTags } = await loadServerFns<typeof TagServer>(
+  "~/features/tags/server",
+);
+const { fetchBacklogTasks, fetchTasksByTag } = await loadServerFns<
+  typeof TaskServer
+>("~/features/tasks/server");
 
 const ZONE = "Pacific/Auckland";
 // Noon UTC is the next day in the zone above.
@@ -294,6 +307,120 @@ describe("tool results", () => {
     expect(second.nextPage).toBeNull();
   });
 
+  /** All pages of a list, as one. */
+  async function pages(name: string, key: string, args = {}) {
+    const found: { id: string }[][] = [];
+    let page: number | null = 1;
+    while (page) {
+      const result: Record<string, unknown> = await read(name, {
+        ...args,
+        page,
+      });
+      found.push(result[key] as { id: string }[]);
+      page = result.nextPage as number | null;
+    }
+    return { sizes: found.map((rows) => rows.length), ids: ids(found.flat()) };
+  }
+
+  const numbered = (prefix: string, count: number) =>
+    Array.from(
+      { length: count },
+      (_, i) => `${prefix}-${String(i).padStart(3, "0")}`,
+    );
+
+  it("list_tasks: overdue stays last across pages, completed filtered first", async () => {
+    const current = numbered("a-current", 60);
+    const overdue = numbered("b-overdue", 45);
+    for (const id of current) {
+      await addItem(id, { date: TODAY, sortOrder: "b" });
+      await addItem(`done-${id}`, {
+        date: TODAY,
+        sortOrder: "a",
+        dateCompleted: `${YESTERDAY}T12:00:00Z`,
+      });
+    }
+    // Sorts before the current tasks, so only being overdue puts it last.
+    for (const id of overdue) {
+      await addItem(id, { date: YESTERDAY, sortOrder: "a" });
+    }
+
+    const open = await pages("list_tasks", "tasks", { view: "day" });
+    const all = await pages("list_tasks", "tasks", {
+      view: "day",
+      includeCompleted: true,
+    });
+
+    // With the seed's "today" and "overdue", which have the first sort key.
+    expect(open.ids.filter((id) => id.includes("-"))).toEqual([
+      ...current,
+      ...overdue,
+    ]);
+    expect(open.sizes).toEqual([50, 50, 7]);
+    expect(all.ids.slice(0, open.ids.length)).toEqual(open.ids);
+    expect(all.sizes).toEqual([50, 50, 50, 18]);
+    expect(new Set(all.ids).size).toBe(all.ids.length);
+  });
+
+  it("list_tasks: a tag's pages keep its order", async () => {
+    await addTag("many");
+    const tagged = numbered("t", 101);
+    for (const [i, id] of tagged.entries()) {
+      await addItem(id, { content: "y".repeat(400) });
+      await db.insert(itemTags).values({
+        itemId: id,
+        tagId: "many",
+        sortOrder: `a${String(200 - i)}`,
+      });
+    }
+
+    const found = await pages("list_tasks", "tasks", {
+      view: "tag",
+      tagId: "many",
+    });
+
+    expect(found.sizes).toEqual([50, 50, 1]);
+    expect(found.ids).toEqual([...tagged].reverse());
+  });
+
+  it("list_reminders and list_tags page in order", async () => {
+    const reminders = numbered("r", 55);
+    const many = numbered("u", 55);
+    for (const id of reminders) await addSchedule(id, "today");
+    for (const id of many) await addTag(id);
+
+    const schedules = await pages("list_reminders", "reminders");
+    const active = await pages("list_tags", "tags");
+    const all = await pages("list_tags", "tags", { includeArchived: true });
+
+    expect(schedules.sizes).toEqual([50, 7]);
+    expect(schedules.ids).toEqual(["sooner", "later", ...reminders]);
+    expect(active.sizes).toEqual([50, 6]);
+    expect(active.ids).toEqual([...many, "work"]);
+    expect(all.ids).toEqual(["old", ...many, "work"]);
+  });
+
+  it("leaves the UI's lists whole, with full content", async () => {
+    const content = "z".repeat(400);
+    for (const id of numbered("ui", 60)) {
+      await addItem(id, { content });
+      await addSchedule(id, id);
+      await addTag(id);
+      await db.insert(itemTags).values({ itemId: id, tagId: "work" });
+    }
+
+    const backlog = await fetchBacklogTasks();
+    const { tasks } = await fetchTasksByTag({ data: { tagId: "work" } });
+    const reminders = await fetchSchedules();
+
+    expect(backlog).toHaveLength(61);
+    expect(backlog.at(-1)?.notes).toBe(content);
+    expect(tasks).toHaveLength(61);
+    expect(tasks.at(-1)?.notes).toBe(content);
+    expect(reminders).toHaveLength(62);
+    expect(reminders.at(-1)?.itemContent).toBe(content);
+    expect(await fetchTags()).toHaveLength(62);
+  });
+
   it("list_notes: all, by date and by tag", async () => {
     const all = await read("list_notes");
     const dated = await read("list_notes", { date: TODAY });
@@ -536,6 +663,8 @@ describe("errors and logs", () => {
     await read("search_items", { query: SECRET });
     await read("get_item", { id: "item" });
     await callTool("get_item", { id: `${SECRET} not an id` });
+    // Shaped like an id, but of no item.
+    await callTool("get_item", { id: SECRET });
     await callTool("list_tags", { [SECRET]: SECRET });
     await (await send(SECRET)).text();
 

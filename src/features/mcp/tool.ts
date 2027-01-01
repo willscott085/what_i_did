@@ -42,7 +42,7 @@ export function addTool<Input extends z.ZodObject>(
   run: (input: z.output<Input>, today: string) => Promise<object>,
 ) {
   const call = async (input: z.output<Input>): Promise<CallToolResult> => {
-    const label = `${name}${loggableId(input)} by ${actor}`;
+    const label = `${name} by ${actor}`;
     // Refused, not queued, so a waiting call holds nothing.
     if (runningCalls >= CALLS_AT_ONCE) {
       console.warn(`[mcp] Refused ${label}: too many calls at once`);
@@ -57,8 +57,9 @@ export function addTool<Input extends z.ZodObject>(
       );
     }
 
-    console.info(`[mcp] ${label}`);
     runningCalls++;
+    // Set once the tool has succeeded with the id, so that it is a real one.
+    let id = "";
     try {
       // Postgres takes no NUL in a string.
       if (Object.values(input).some((value) => String(value).includes("\0"))) {
@@ -66,6 +67,7 @@ export function addTool<Input extends z.ZodObject>(
       }
       const today = dateInZone(new Date(), timeZone);
       const result = await run(input, today);
+      id = loggableId(input);
       return text(JSON.stringify({ today, timeZone, ...result }));
     } catch (err) {
       if (err instanceof ToolError) return failure(err.message);
@@ -73,6 +75,7 @@ export function addTool<Input extends z.ZodObject>(
       return failure("The tool failed. The server's log says why.");
     } finally {
       runningCalls--;
+      console.info(`[mcp] ${name}${id} by ${actor}`);
     }
   };
 
@@ -97,7 +100,7 @@ export function perMinute(max: number): () => boolean {
   };
 }
 
-/** The agent chooses the id, so log only what looks like one. */
+/** The agent chooses the id, so check its shape too. */
 function loggableId(input: object): string {
   const id = "id" in input ? input.id : undefined;
   return typeof id === "string" && /^[\w-]{1,64}$/.test(id) ? ` ${id}` : "";
