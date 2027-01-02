@@ -85,6 +85,38 @@ test.describe("Mobile navigation", () => {
     }
   });
 
+  test("top controls stay below a status-bar inset", async ({ page }) => {
+    const inset = 47;
+
+    async function expectBelowInset(locator: ReturnType<typeof page.locator>) {
+      const box = await locator.boundingBox();
+      expect(box, "control should be on screen").toBeTruthy();
+      expect(box!.y).toBeGreaterThanOrEqual(inset);
+    }
+
+    await page.goto("/");
+    await page.locator("[data-hydrated]").waitFor({ state: "visible" });
+    await page.addStyleTag({
+      content: `:root { --safe-area-top: ${inset}px !important; }`,
+    });
+
+    // Phone and narrow iPad layout: create and calendar sit in the top bar.
+    await expectBelowInset(page.getByLabel("Create new item"));
+    await expectBelowInset(page.getByLabel("Open calendar"));
+
+    await page.getByLabel("Open calendar").click();
+    const drawer = page.locator("[data-vaul-drawer]");
+    await expect(drawer).toBeVisible();
+    await expectBelowInset(drawer.getByRole("button", { name: "Close" }));
+    await drawer.getByRole("button", { name: "Close" }).click();
+    await expect(drawer).not.toBeVisible();
+
+    // Wide iPad layout uses the desktop menu, which was also flush with the top.
+    await page.setViewportSize({ width: 1032, height: 1376 });
+    await expectBelowInset(page.getByRole("link", { name: "Reminders" }));
+    await expectBelowInset(page.getByRole("link", { name: "Backlog" }));
+  });
+
   test("no horizontal overflow", async ({ page }) => {
     for (const width of [390, 375, 320]) {
       await page.setViewportSize({ width, height: 700 });

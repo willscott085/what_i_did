@@ -53,8 +53,7 @@ export function BottomNav() {
 
   return (
     <nav
-      className="border-border bg-background/95 fixed inset-x-0 bottom-0 z-40 flex border-t backdrop-blur-sm lg:hidden"
-      style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
+      className="border-border bg-background/95 fixed inset-x-0 bottom-0 z-40 flex border-t pr-[var(--safe-area-right)] pb-[var(--safe-area-bottom)] pl-[var(--safe-area-left)] backdrop-blur-sm lg:hidden"
     >
       {tabs.map((tab) => {
         const isActive = currentPath.startsWith(tab.matchPrefix);
