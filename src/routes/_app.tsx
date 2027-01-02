@@ -309,7 +309,7 @@ function AppLayout() {
   return (
     <AppLayoutProvider value={layoutCtx}>
       <div
-        className="flex h-screen"
+        className="flex h-screen pt-[var(--safe-area-top)] pr-[var(--safe-area-right)] pl-[var(--safe-area-left)]"
         data-app-root
         data-hydrated={hydrated || undefined}
       >
@@ -437,7 +437,7 @@ function AppLayout() {
           direction="right"
         >
           {/* The panel covers the overlay on phones, so it needs the close button. */}
-          <DrawerContent className="pt-12">
+          <DrawerContent className="pt-[calc(3rem+var(--safe-area-top))]">
             <DrawerTitle className="sr-only">Calendar</DrawerTitle>
             <MiniCalendar
               selectedDate={selectedDate}

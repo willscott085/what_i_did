@@ -5,6 +5,24 @@
 @import "./tokens/semantic.css";
 @import "./tokens/component.css";
 
+:root {
+  --safe-area-top: env(safe-area-inset-top, 0px);
+  --safe-area-right: env(safe-area-inset-right, 0px);
+  --safe-area-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-area-left: env(safe-area-inset-left, 0px);
+}
+
+/* iPad Home Screen apps can draw under the status bar while reporting a
+   zero top inset. 24px is the usual iPad status-bar height. A real inset
+   is larger, so max() keeps that value when the browser reports one. */
+@media (display-mode: standalone) {
+  @supports (-webkit-touch-callout: none) {
+    :root {
+      --safe-area-top: max(env(safe-area-inset-top, 0px), 24px);
+    }
+  }
+}
+
 @layer base {
   html,
   body,
